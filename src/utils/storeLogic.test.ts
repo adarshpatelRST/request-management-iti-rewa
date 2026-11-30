@@ -8,6 +8,12 @@ import {
   computeFIFOAllocation,
   detectPendingPipelineForCatalogItem,
   validatePassword,
+  validateOptionalSpecifications,
+  getFifteenDayCycleForDate,
+  generateFifteenDayCycles,
+  isDateInFifteenDayCycle,
+  consolidateItemsForPreviewLetter,
+  calculateTradeTableTotals,
 } from './storeLogic';
 import { generatePrintDocumentHtml } from './printUtility';
 import { UserRole } from '../types';
@@ -386,6 +392,104 @@ test('Bilingual i18n Translation Dictionary completeness & authenticity', async 
   assert.equal(TRANSLATIONS['ts.histTitle']?.hi, 'सत्यापन इतिहास');
   assert.equal(TRANSLATIONS['ts.histFilterTitle']?.hi, 'सत्यापन इतिहास फ़िल्टर करें');
   assert.equal(TRANSLATIONS['ts.histStatusLabel']?.hi, 'वर्तमान स्थिति');
+});
+
+test('validateOptionalSpecifications allows blank/whitespace and valid specs while rejecting single chars or gibberish', () => {
+  // Optional: blank or whitespace-only is allowed
+  assert.equal(validateOptionalSpecifications(''), null);
+  assert.equal(validateOptionalSpecifications('   '), null);
+
+  // Valid technical specifications (English & Hindi)
+  assert.equal(validateOptionalSpecifications('20W 6500K Cool Daylight'), null);
+  assert.equal(validateOptionalSpecifications('PVC'), null);
+  assert.equal(validateOptionalSpecifications('6A'), null);
+  assert.equal(validateOptionalSpecifications('मानक विशिष्टता'), null);
+
+  // Invalid: single meaningless character or symbol-only
+  assert.ok(validateOptionalSpecifications('a'));
+  assert.ok(validateOptionalSpecifications('1'));
+  assert.ok(validateOptionalSpecifications('---'));
+  assert.ok(validateOptionalSpecifications('...'));
+
+  // Invalid: repeated-character gibberish
+  assert.ok(validateOptionalSpecifications('aaaa'));
+  assert.ok(validateOptionalSpecifications('1111'));
+});
+
+test('15-day billing cycle helpers classify 2nd-16th and 17th-1st windows accurately', () => {
+  const c1 = getFifteenDayCycleForDate(new Date(2026, 10, 13)); // 13 Nov 2026 -> 2nd Nov - 16th Nov 2026
+  assert.equal(c1.key, '2026-11-02_2026-11-16');
+
+  const c2 = getFifteenDayCycleForDate(new Date(2026, 10, 20)); // 20 Nov 2026 -> 17th Nov - 1st Dec 2026
+  assert.equal(c2.key, '2026-11-17_2026-12-01');
+
+  const c3 = getFifteenDayCycleForDate(new Date(2026, 11, 1)); // 1 Dec 2026 -> 17th Nov - 1st Dec 2026
+  assert.equal(c3.key, '2026-11-17_2026-12-01');
+
+  assert.equal(isDateInFifteenDayCycle('2026-11-13T09:30:00Z', c1.key), true);
+  assert.equal(isDateInFifteenDayCycle('2026-11-20T09:30:00Z', c1.key), false);
+  assert.equal(isDateInFifteenDayCycle('2026-11-20T09:30:00Z', 'ALL'), true);
+
+  const cycles = generateFifteenDayCycles(['2026-11-13T09:30:00Z'], new Date(2026, 10, 20));
+  assert.ok(cycles.some((c) => c.key === '2026-11-02_2026-11-16'));
+  assert.ok(cycles.some((c) => c.key === '2026-11-17_2026-12-01'));
+});
+
+test('consolidateItemsForPreviewLetter groups identical Item Name + Technical Specifications (case-insensitive, trimmed)', () => {
+  const mockReqs = Array.from({ length: 10 }, (_, idx) => ({
+    ...SEED_REQUESTS[0],
+    id: `REQ-BULB-${idx + 1}`,
+    items: [
+      {
+        id: `ri-b-${idx + 1}`,
+        catalogItemId: 'ELC-BULB',
+        itemName: idx % 2 === 0 ? 'Bulb' : '  bulb ',
+        itemType: 'TRADE' as const,
+        category: 'Electrician',
+        unit: 'Nos',
+        requestedQty: 1,
+        allocatedQty: 0,
+        specifications: idx % 2 === 0 ? '5w' : ' 5W ',
+      },
+      {
+        id: `ri-nt-${idx + 1}`,
+        catalogItemId: null,
+        itemName: 'Marker Pen',
+        itemType: 'NON_TRADE' as const,
+        category: 'General',
+        unit: 'Nos',
+        requestedQty: 2,
+        allocatedQty: 0,
+        specifications: 'Black Ink',
+      },
+    ],
+  }));
+
+  const consolidated = consolidateItemsForPreviewLetter(
+    mockReqs,
+    mockReqs.map((r) => r.id)
+  );
+
+  assert.equal(consolidated.length, 2);
+  const bulb = consolidated.find((i) => i.itemType === 'TRADE');
+  assert.ok(bulb);
+  assert.equal(bulb.orderedQty, 10);
+
+  const marker = consolidated.find((i) => i.itemType === 'NON_TRADE');
+  assert.ok(marker);
+  assert.equal(marker.orderedQty, 20);
+});
+
+test('calculateTradeTableTotals computes line totals (qty * rate) and grand total accurately', () => {
+  const result = calculateTradeTableTotals([
+    { orderedQty: 2, ratePerUnit: 5 },   // 10
+    { orderedQty: 4, ratePerUnit: 5 },   // 20
+    { orderedQty: 3, ratePerUnit: 10 },  // 30
+    { orderedQty: 5, ratePerUnit: 10 },  // 50
+  ]);
+
+  assert.deepEqual(result.lineTotals, [10, 20, 30, 50]);
+  assert.equal(result.grandTotal, 110);
 });
 
 

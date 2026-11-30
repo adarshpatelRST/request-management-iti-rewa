@@ -87,6 +87,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.print-only-inline {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -126,6 +130,10 @@
 
   .print-only {
     display: block !important;
+  }
+
+  .print-only-inline {
+    display: inline !important;
   }
 
   /* Reset all modal containers so they don't clip, scroll, or fixed-trap the print */

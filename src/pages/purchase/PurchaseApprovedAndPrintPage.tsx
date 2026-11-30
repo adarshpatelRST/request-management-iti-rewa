@@ -7,6 +7,8 @@ import {
   X,
   CheckSquare,
   Square,
+  Calendar,
+  RotateCcw,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -15,9 +17,21 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/StatusBadge';
 import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
-import { consolidateRequestsForPO } from '../../utils/storeLogic';
+import {
+  generateFifteenDayCycles,
+  isDateInDateRange,
+  consolidateItemsForPreviewLetter,
+  calculateTradeTableTotals,
+} from '../../utils/storeLogic';
 import { printElementById } from '../../utils/printUtility';
 import { MaterialRequest } from '../../types';
+
+function formatRupees(amount: number): string {
+  return amount.toLocaleString('en-IN', {
+    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 export const PurchaseApprovedAndPrintPage: React.FC = () => {
   const { requests, users, createPrintedPurchaseBatch } = useStore();
@@ -30,13 +44,37 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
     users.find((u) => u.role === 'PRINCIPAL')?.name || 'Dr. A.K. Mishra';
 
   const [isPrinting, setIsPrinting] = useState(false);
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
 
   const approvedRequests = useMemo(
     () => requests.filter((r) => r.status === 'APPROVED_FOR_PURCHASE'),
     [requests]
   );
 
-  // All rows selected by default as required by Prompt 3
+  const cyclePresets = useMemo(
+    () => generateFifteenDayCycles(approvedRequests.map((r) => r.createdAt)),
+    [approvedRequests]
+  );
+
+  const filteredApprovedRequests = useMemo(
+    () =>
+      approvedRequests.filter((r) =>
+        isDateInDateRange(r.createdAt, startDate, endDate)
+      ),
+    [approvedRequests, startDate, endDate]
+  );
+
+  const hasDateFilter = startDate !== '' || endDate !== '';
+
+  const formatCycleYmd = (d: Date): string => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  // All visible rows selected by default
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     requests
       .filter((r) => r.status === 'APPROVED_FOR_PURCHASE')
@@ -58,8 +96,8 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
   };
 
   useEffect(() => {
-    setSelectedIds(approvedRequests.map((r) => r.id));
-  }, [approvedRequests]);
+    setSelectedIds(filteredApprovedRequests.map((r) => r.id));
+  }, [filteredApprovedRequests]);
 
   const toggleSelectOne = (id: string) => {
     setSelectedIds((prev) =>
@@ -68,21 +106,26 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.length === approvedRequests.length) {
+    if (selectedIds.length === filteredApprovedRequests.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(approvedRequests.map((r) => r.id));
+      setSelectedIds(filteredApprovedRequests.map((r) => r.id));
     }
   };
 
   const consolidatedItems = useMemo(
-    () => consolidateRequestsForPO(requests, selectedIds),
+    () => consolidateItemsForPreviewLetter(requests, selectedIds),
     [requests, selectedIds]
   );
 
   const tradeConsolidated = useMemo(
     () => consolidatedItems.filter((i) => i.itemType === 'TRADE'),
     [consolidatedItems]
+  );
+
+  const { lineTotals: tradeLineTotals, grandTotal: tradeGrandTotal } = useMemo(
+    () => calculateTradeTableTotals(tradeConsolidated),
+    [tradeConsolidated]
   );
 
   const nonTradeConsolidated = useMemo(
@@ -120,8 +163,8 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
           onClick={toggleSelectAll}
           className="inline-flex items-center justify-center text-[#1e3a8a] cursor-pointer"
         >
-          {approvedRequests.length > 0 &&
-          selectedIds.length === approvedRequests.length ? (
+          {filteredApprovedRequests.length > 0 &&
+          selectedIds.length === filteredApprovedRequests.length ? (
             <CheckSquare className="w-4 h-4" />
           ) : (
             <Square className="w-4 h-4 text-slate-400" />
@@ -230,19 +273,148 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
           }
         />
 
+        {/* Interactive Date Range Picker Filter Bar */}
+        <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-2xs p-4 space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
+                <Calendar className="w-4 h-4 text-[#0f766e]" />
+              </div>
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  {language === 'hi'
+                    ? 'दिनांक सीमा फ़िल्टर (Date Range Picker)'
+                    : 'Date Range Picker Filter'}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {language === 'hi'
+                    ? 'प्रारंभ एवं समाप्ति दिनांक चुनें अथवा त्वरित 15-दिवसीय चक्र (2–16 / 17–1) का उपयोग करें'
+                    : 'Select custom start & end dates or use quick 15-day cycle presets (2nd–16th / 17th–1st)'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2.5">
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="approved-start-date"
+                  className="text-[11px] font-semibold text-slate-600"
+                >
+                  {language === 'hi' ? 'प्रारंभ दिनांक' : 'Start Date'}
+                </label>
+                <input
+                  id="approved-start-date"
+                  type="date"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="approved-end-date"
+                  className="text-[11px] font-semibold text-slate-600"
+                >
+                  {language === 'hi' ? 'समाप्ति दिनांक' : 'End Date'}
+                </label>
+                <input
+                  id="approved-end-date"
+                  type="date"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]"
+                />
+              </div>
+
+              {hasDateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartDate('');
+                    setEndDate('');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{language === 'hi' ? 'साफ़ करें' : 'Clear / Reset'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Quick 15-Day Cycle Preset Pills */}
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-500">
+              {language === 'hi' ? 'त्वरित चक्र:' : 'Quick Presets:'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+              }}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                !hasDateFilter
+                  ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {language === 'hi'
+                ? `सभी तिथियां (${approvedRequests.length})`
+                : `All Dates (${approvedRequests.length})`}
+            </button>
+            {cyclePresets.map((cycle) => {
+              const sYmd = formatCycleYmd(cycle.startDate);
+              const eYmd = formatCycleYmd(cycle.endDate);
+              const isActive = startDate === sYmd && endDate === eYmd;
+              const countInCycle = approvedRequests.filter((r) =>
+                isDateInDateRange(r.createdAt, sYmd, eYmd)
+              ).length;
+              return (
+                <button
+                  key={cycle.key}
+                  type="button"
+                  onClick={() => {
+                    setStartDate(sYmd);
+                    setEndDate(eYmd);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {language === 'hi' ? cycle.labelHi : cycle.labelEn} ({countInCycle})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Approved Requests DataTable */}
         <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-2xs p-5">
           <DataTable
-            data={approvedRequests}
+            data={filteredApprovedRequests}
             columns={columns}
             keyExtractor={(r) => r.id}
             emptyTitle={
-              language === 'hi'
+              hasDateFilter
+                ? language === 'hi'
+                  ? 'चयनित दिनांक सीमा में कोई स्वीकृत मांग पत्र नहीं है'
+                  : 'No Approved Requisitions in Selected Date Range'
+                : language === 'hi'
                 ? 'समेकन हेतु कोई मांग पत्र प्रतीक्षारत नहीं है'
                 : 'No Requisitions Currently Awaiting Consolidation'
             }
             emptyDescription={
-              language === 'hi'
+              hasDateFilter
+                ? language === 'hi'
+                  ? 'सभी स्वीकृत मांग पत्र देखने के लिए दिनांक सीमा साफ़ करें।'
+                  : 'Clear or adjust the start/end dates above to view all approved requisitions.'
+                : language === 'hi'
                 ? 'प्राचार्य द्वारा स्वीकृत सभी मांग पत्र प्रिंट बैचों में समेकित किए जा चुके हैं। आवक/जावक क्रमांक दर्ज करने हेतु क्रय आदेश स्क्रीन देखें।'
                 : 'All Principal-sanctioned purchase indents have been consolidated into printed batches. Check the Purchase Orders screen to record Avak/Javak numbers.'
             }
@@ -360,10 +532,12 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
                     <div className="overflow-x-auto sm:overflow-x-visible">
                       <table className="w-full table-fixed border-collapse border border-slate-800 text-xs box-border">
                         <colgroup>
-                          <col style={{ width: '8%' }} />
-                          <col style={{ width: '44%' }} />
-                          <col style={{ width: '18%' }} />
-                          <col style={{ width: '30%' }} />
+                          <col style={{ width: '7%' }} />
+                          <col style={{ width: '27%' }} />
+                          <col style={{ width: '14%' }} />
+                          <col style={{ width: '24%' }} />
+                          <col style={{ width: '14%' }} />
+                          <col style={{ width: '14%' }} />
                         </colgroup>
                         <thead>
                           <tr className="bg-slate-100 text-slate-900">
@@ -378,6 +552,12 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
                             </th>
                             <th className="border border-slate-800 px-2.5 py-2 text-left font-bold">
                               {language === 'hi' ? 'तकनीकी विशिष्टताएं' : 'Technical Specifications'}
+                            </th>
+                            <th className="border border-slate-800 px-2.5 py-2 text-right font-bold">
+                              {language === 'hi' ? 'दर प्रति इकाई (₹)' : 'Rate per Unit (₹)'}
+                            </th>
+                            <th className="border border-slate-800 px-2.5 py-2 text-right font-bold">
+                              {language === 'hi' ? 'कुल राशि (₹)' : 'Total Amount (₹)'}
                             </th>
                           </tr>
                         </thead>
@@ -399,8 +579,25 @@ export const PurchaseApprovedAndPrintPage: React.FC = () => {
                                     ? 'मानक ट्रेड पाठ्यक्रम विशिष्टता'
                                     : 'Standard Trade Syllabus Specification')}
                               </td>
+                              <td className="border border-slate-800 px-2.5 py-2 text-right font-mono text-slate-900 whitespace-nowrap">
+                                ₹{formatRupees(item.ratePerUnit)}
+                              </td>
+                              <td className="border border-slate-800 px-2.5 py-2 text-right font-mono font-bold text-slate-950 whitespace-nowrap">
+                                ₹{formatRupees(tradeLineTotals[idx] ?? 0)}
+                              </td>
                             </tr>
                           ))}
+                          <tr className="bg-slate-100 font-bold text-slate-950 avoid-break">
+                            <td
+                              colSpan={5}
+                              className="border border-slate-800 px-2.5 py-2 text-right font-bold"
+                            >
+                              {language === 'hi' ? 'कुल योग (Total)' : 'Total'}
+                            </td>
+                            <td className="border border-slate-800 px-2.5 py-2 text-right font-mono font-extrabold whitespace-nowrap">
+                              ₹{formatRupees(tradeGrandTotal)}
+                            </td>
+                          </tr>
                         </tbody>
                       </table>
                     </div>

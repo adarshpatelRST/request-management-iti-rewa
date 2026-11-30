@@ -170,6 +170,10 @@ export function generatePrintDocumentHtml(
     .no-print {
       display: none !important;
     }
+
+    .print-only-inline {
+      display: inline !important;
+    }
   </style>
 </head>
 <body>

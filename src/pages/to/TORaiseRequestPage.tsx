@@ -20,6 +20,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { FormInput, FormTextarea } from '../../components/ui/FormFields';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { DropSearch, ComboboxItem } from '../../components/ui/DropSearch';
+import { validateOptionalSpecifications } from '../../utils/storeLogic';
 import { ItemType } from '../../types';
 
 interface AddedItem {
@@ -72,6 +73,7 @@ export const TORaiseRequestPage: React.FC = () => {
   // Validation State
   const [builderItemError, setBuilderItemError] = useState(false);
   const [builderQtyError, setBuilderQtyError] = useState(false);
+  const [builderSpecsError, setBuilderSpecsError] = useState<string | null>(null);
   const [hasSubmittedErrors, setHasSubmittedErrors] = useState(false);
 
   // Preview Table Pagination (max 5 items per page)
@@ -151,6 +153,14 @@ export const TORaiseRequestPage: React.FC = () => {
       setBuilderQtyError(false);
     }
 
+    const specsValidationError = validateOptionalSpecifications(builderSpecs, language);
+    if (specsValidationError) {
+      setBuilderSpecsError(specsValidationError);
+      hasError = true;
+    } else {
+      setBuilderSpecsError(null);
+    }
+
     if (hasError) return;
 
     const trimmedSpecs = builderSpecs.trim().slice(0, 60);
@@ -164,11 +174,7 @@ export const TORaiseRequestPage: React.FC = () => {
           category: currentUser?.department || 'General',
           unit: builderCustomUnit.trim() || 'Units',
           requestedQty: qtyNum,
-          specifications:
-            trimmedSpecs ||
-            (language === 'hi'
-              ? 'गैर-ट्रेड / तदर्थ कार्यशाला मांग'
-              : 'Non-Trade / Ad-hoc Workshop Requirement'),
+          specifications: trimmedSpecs || '',
         }
       : {
           id: editingItemId || `item-${Date.now()}`,
@@ -283,6 +289,7 @@ export const TORaiseRequestPage: React.FC = () => {
     setBuilderSpecs('');
     setBuilderItemError(false);
     setBuilderQtyError(false);
+    setBuilderSpecsError(null);
   };
 
   const handleEditItem = (item: AddedItem) => {
@@ -300,6 +307,7 @@ export const TORaiseRequestPage: React.FC = () => {
     setBuilderSpecs(item.specifications);
     setBuilderItemError(false);
     setBuilderQtyError(false);
+    setBuilderSpecsError(null);
 
     // Scroll smoothly to item builder
     const builderEl = document.getElementById('item-builder-section');
@@ -328,6 +336,7 @@ export const TORaiseRequestPage: React.FC = () => {
     setBuilderSpecs('');
     setBuilderItemError(false);
     setBuilderQtyError(false);
+    setBuilderSpecsError(null);
   };
 
   // Preview Table Pagination Calculations
@@ -461,7 +470,12 @@ export const TORaiseRequestPage: React.FC = () => {
                     searchPlaceholder={t('req.searchMaterialPlaceholder')}
                     value={builderCatalogId || null}
                     onChange={(val) => {
-                      setBuilderCatalogId(val || '');
+                      const nextId = val || '';
+                      if (nextId !== builderCatalogId) {
+                        setBuilderSpecs('');
+                        setBuilderSpecsError(null);
+                      }
+                      setBuilderCatalogId(nextId);
                       setBuilderItemError(false);
                     }}
                     items={catalogComboboxItems}
@@ -477,7 +491,7 @@ export const TORaiseRequestPage: React.FC = () => {
 
               {isOther && (
                 <>
-                  <div className="md:col-span-3">
+                  <div className="md:col-span-4">
                     <FormInput
                       id="builder-custom-name"
                       label={t('req.customName')}
@@ -525,22 +539,25 @@ export const TORaiseRequestPage: React.FC = () => {
                 />
               </div>
 
-              {!isOther && (
-                <div className="md:col-span-3">
-                  <FormInput
-                    id="builder-specs"
-                    label={t('req.specsOptional')}
-                    placeholder={t('req.specsPlaceholder')}
-                    value={builderSpecs}
-                    maxLength={60}
-                    showCount
-                    onChange={(e) => setBuilderSpecs(e.target.value.slice(0, 60))}
-                  />
-                </div>
-              )}
+              <div className={isOther ? 'md:col-span-10' : 'md:col-span-3'}>
+                <FormInput
+                  id="builder-specs"
+                  label={t('req.specsOptional')}
+                  placeholder={t('req.specsPlaceholder')}
+                  value={builderSpecs}
+                  maxLength={60}
+                  showCount
+                  hideErrorMessage
+                  onChange={(e) => {
+                    setBuilderSpecs(e.target.value.slice(0, 60));
+                    if (builderSpecsError) setBuilderSpecsError(null);
+                  }}
+                  error={builderSpecsError || undefined}
+                />
+              </div>
 
               {/* Add / Update Button beside the inputs */}
-              <div className={isOther ? 'md:col-span-1' : 'md:col-span-2'}>
+              <div className="md:col-span-2">
                 <button
                   type="button"
                   onClick={handleAddOrUpdateItem}
@@ -566,7 +583,7 @@ export const TORaiseRequestPage: React.FC = () => {
             </div>
 
             {/* Dedicated Stable Alert Slot for Form Validation (Inputs stay locked in place) */}
-            {(builderItemError || builderQtyError) && (
+            {(builderItemError || builderQtyError || builderSpecsError) && (
               <div
                 role="alert"
                 className="flex items-center gap-1.5 text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg transition-all"
@@ -575,7 +592,9 @@ export const TORaiseRequestPage: React.FC = () => {
                 <span>
                   {builderItemError
                     ? (isOther ? t('req.errorCustomName') : t('req.errorSelectMaterial'))
-                    : t('req.errorQuantityMin')}
+                    : builderQtyError
+                    ? t('req.errorQuantityMin')
+                    : builderSpecsError}
                 </span>
               </div>
             )}

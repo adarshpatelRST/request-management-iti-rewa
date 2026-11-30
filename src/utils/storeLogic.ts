@@ -294,3 +294,322 @@ export function validatePassword(pwd: string, lang: 'en' | 'hi' = 'en'): string 
   return null;
 }
 
+/**
+ * Validates an optional specifications string.
+ * Returns null if blank/whitespace-only (optional) or valid.
+ * Rejects single meaningless characters, symbol-only strings, or repeated-character gibberish.
+ */
+export function validateOptionalSpecifications(
+  raw: string,
+  lang: 'en' | 'hi' = 'en'
+): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (trimmed.length < 2 || !/[\p{L}\p{N}]/u.test(trimmed)) {
+    return lang === 'hi'
+      ? 'विशिष्टता कम से कम 2 सार्थक अक्षरों/अंकों की होनी चाहिए।'
+      : 'Specifications must be at least 2 meaningful characters.';
+  }
+
+  const compact = trimmed.replace(/\s+/g, '');
+  if (/^(.)\1+$/u.test(compact)) {
+    return lang === 'hi'
+      ? 'कृपया सार्थक तकनीकी विशिष्टता दर्ज करें या इसे रिक्त छोड़ें।'
+      : 'Please enter meaningful specifications or leave the field blank.';
+  }
+
+  return null;
+}
+
+export interface FifteenDayCycle {
+  key: string;
+  startDate: Date;
+  endDate: Date;
+  labelEn: string;
+  labelHi: string;
+}
+
+const EN_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+const HI_MONTHS = [
+  'जन', 'फर', 'मार्च', 'अप्रैल', 'मई', 'जून',
+  'जुला', 'अग', 'सित', 'अक्टू', 'नव', 'दिस',
+];
+
+function formatOrdinalEn(day: number): string {
+  if (day === 1 || day === 21 || day === 31) return `${day}st`;
+  if (day === 2 || day === 22) return `${day}nd`;
+  if (day === 3 || day === 23) return `${day}rd`;
+  return `${day}th`;
+}
+
+function toYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Returns the 15-day billing/cycle window (2nd–16th, or 17th–1st of next month)
+ * containing the given date.
+ */
+export function getFifteenDayCycleForDate(date: Date): FifteenDayCycle {
+  const day = date.getDate();
+  const month = date.getMonth();
+  const year = date.getFullYear();
+
+  let startDate: Date;
+  let endDate: Date;
+
+  if (day >= 2 && day <= 16) {
+    startDate = new Date(year, month, 2, 0, 0, 0, 0);
+    endDate = new Date(year, month, 16, 23, 59, 59, 999);
+  } else if (day >= 17) {
+    startDate = new Date(year, month, 17, 0, 0, 0, 0);
+    endDate = new Date(year, month + 1, 1, 23, 59, 59, 999);
+  } else {
+    // day === 1 belongs to previous month's 17th -> current month's 1st
+    startDate = new Date(year, month - 1, 17, 0, 0, 0, 0);
+    endDate = new Date(year, month, 1, 23, 59, 59, 999);
+  }
+
+  const sDay = startDate.getDate();
+  const sMonth = startDate.getMonth();
+  const sYear = startDate.getFullYear();
+  const eDay = endDate.getDate();
+  const eMonth = endDate.getMonth();
+  const eYear = endDate.getFullYear();
+
+  const labelEn =
+    sYear === eYear
+      ? `${formatOrdinalEn(sDay)} ${EN_MONTHS[sMonth]} – ${formatOrdinalEn(eDay)} ${EN_MONTHS[eMonth]} ${eYear}`
+      : `${formatOrdinalEn(sDay)} ${EN_MONTHS[sMonth]} ${sYear} – ${formatOrdinalEn(eDay)} ${EN_MONTHS[eMonth]} ${eYear}`;
+
+  const labelHi =
+    sYear === eYear
+      ? `${sDay} ${HI_MONTHS[sMonth]} – ${eDay} ${HI_MONTHS[eMonth]} ${eYear}`
+      : `${sDay} ${HI_MONTHS[sMonth]} ${sYear} – ${eDay} ${HI_MONTHS[eMonth]} ${eYear}`;
+
+  return {
+    key: `${toYmd(startDate)}_${toYmd(endDate)}`,
+    startDate,
+    endDate,
+    labelEn,
+    labelHi,
+  };
+}
+
+/**
+ * Generates deduplicated 15-day cycles sorted newest-first from request dates
+ * plus the current reference date's cycle and its preceding cycle.
+ */
+export function generateFifteenDayCycles(
+  isoDates: string[],
+  referenceDate: Date = new Date()
+): FifteenDayCycle[] {
+  const map = new Map<string, FifteenDayCycle>();
+
+  const addCycle = (d: Date) => {
+    const cycle = getFifteenDayCycleForDate(d);
+    if (!map.has(cycle.key)) {
+      map.set(cycle.key, cycle);
+    }
+  };
+
+  // Include current cycle and previous cycle
+  addCycle(referenceDate);
+  const prevCycleProbe = new Date(getFifteenDayCycleForDate(referenceDate).startDate);
+  prevCycleProbe.setDate(prevCycleProbe.getDate() - 1);
+  addCycle(prevCycleProbe);
+
+  for (const iso of isoDates) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      addCycle(parsed);
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => b.startDate.getTime() - a.startDate.getTime()
+  );
+}
+
+/**
+ * Checks whether an ISO date string falls within the given 15-day cycle key.
+ */
+export function isDateInFifteenDayCycle(isoDate: string, cycleKey: string): boolean {
+  if (!cycleKey || cycleKey === 'ALL') return true;
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return getFifteenDayCycleForDate(parsed).key === cycleKey;
+}
+
+/**
+ * Checks whether an ISO date string falls within [startDateStr, endDateStr] (YYYY-MM-DD, inclusive).
+ */
+export function isDateInDateRange(
+  isoDate: string,
+  startDateStr: string,
+  endDateStr: string
+): boolean {
+  if (!startDateStr && !endDateStr) return true;
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const ymd = toYmd(parsed);
+  if (startDateStr && ymd < startDateStr) return false;
+  if (endDateStr && ymd > endDateStr) return false;
+  return true;
+}
+
+export const PREDEFINED_TRADE_ITEM_RATES_BY_CODE: Record<string, number> = {
+  'ELC-101': 250,
+  'ELC-102': 1450,
+  'ELC-103': 2200,
+  'ELC-104': 3500,
+  'ELC-105': 45,
+  'FIT-201': 180,
+  'ELN-301': 850,
+  'GEN-401': 220,
+  'WLD-501': 420,
+  'COP-601': 350,
+};
+
+export const PREDEFINED_TRADE_ITEM_RATES_BY_NAME: Record<string, number> = {
+  'led tube light 20w': 250,
+  '1.5mm copper wire roll (90m)': 1450,
+  'ceiling fan 48" heavy duty': 2200,
+  'industrial exhaust fan 18"': 3500,
+  'modular switch 6a': 45,
+  'steel measuring iron tape (5m)': 180,
+  'digital multimeter': 850,
+  'whiteboard marker set': 220,
+  'welding electrode 10 swg (packet)': 420,
+  'cat-6 rj45 connectors (pack of 50)': 350,
+};
+
+/**
+ * Returns the predefined rate per unit (₹) for a Trade catalog item,
+ * falling back to estimatedUnitCost or 0 if not found.
+ */
+export function getPredefinedTradeRate(
+  catalogItemId: string | null | undefined,
+  itemName: string,
+  estimatedUnitCost?: number
+): number {
+  if (catalogItemId && PREDEFINED_TRADE_ITEM_RATES_BY_CODE[catalogItemId] !== undefined) {
+    return PREDEFINED_TRADE_ITEM_RATES_BY_CODE[catalogItemId];
+  }
+  const normalizedName = itemName.trim().toLowerCase();
+  if (PREDEFINED_TRADE_ITEM_RATES_BY_NAME[normalizedName] !== undefined) {
+    return PREDEFINED_TRADE_ITEM_RATES_BY_NAME[normalizedName];
+  }
+  if (typeof estimatedUnitCost === 'number' && estimatedUnitCost > 0) {
+    return estimatedUnitCost;
+  }
+  return 0;
+}
+
+export interface PreviewLetterConsolidatedItem extends ConsolidatedPOItem {
+  consolidationKey: string;
+  ratePerUnit: number;
+}
+
+/**
+ * Consolidates items for the Preview Letter Popup by matching:
+ * itemType + trimmed lowercase Item Name + trimmed lowercase Technical Specifications.
+ */
+export function consolidateItemsForPreviewLetter(
+  requests: MaterialRequest[],
+  selectedRequestIds: string[]
+): PreviewLetterConsolidatedItem[] {
+  const selected = requests.filter((r) => selectedRequestIds.includes(r.id));
+  const map = new Map<string, PreviewLetterConsolidatedItem>();
+
+  for (const req of selected) {
+    for (const item of req.items) {
+      const normalizedName = item.itemName.trim().toLowerCase();
+      const normalizedSpecs = (item.specifications || '').trim().toLowerCase();
+      const key = `${item.itemType}::${normalizedName}::${normalizedSpecs}`;
+
+      const existing = map.get(key);
+      if (existing) {
+        existing.orderedQty += item.requestedQty;
+        if (
+          existing.ratePerUnit === 0 &&
+          typeof item.estimatedUnitCost === 'number' &&
+          item.estimatedUnitCost > 0
+        ) {
+          existing.ratePerUnit = item.estimatedUnitCost;
+        }
+        existing.sourceBreakdown = [
+          ...(existing.sourceBreakdown || []),
+          {
+            requestId: req.id,
+            toName: req.toName,
+            department: req.department,
+            purpose: req.purpose,
+            qty: item.requestedQty,
+            specifications: item.specifications?.trim() || '',
+          },
+        ];
+      } else {
+        map.set(key, {
+          id: `pl-${map.size + 1}`,
+          consolidationKey: key,
+          catalogItemId: item.catalogItemId,
+          itemCode: item.itemCode,
+          itemName: item.itemName.trim(),
+          itemType: item.itemType,
+          unit: item.unit,
+          orderedQty: item.requestedQty,
+          receivedQty: 0,
+          specifications: item.specifications?.trim() || '',
+          ratePerUnit:
+            item.itemType === 'TRADE'
+              ? getPredefinedTradeRate(
+                  item.catalogItemId,
+                  item.itemName,
+                  item.estimatedUnitCost
+                )
+              : 0,
+          sourceBreakdown: [
+            {
+              requestId: req.id,
+              toName: req.toName,
+              department: req.department,
+              purpose: req.purpose,
+              qty: item.requestedQty,
+              specifications: item.specifications?.trim() || '',
+            },
+          ],
+        });
+      }
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+/**
+ * Computes line total (qty * rate) and grand total for Trade order items.
+ */
+export function calculateTradeTableTotals(
+  items: { orderedQty: number; ratePerUnit: number }[]
+): { lineTotals: number[]; grandTotal: number } {
+  const lineTotals = items.map((i) => {
+    const qty = Math.max(0, i.orderedQty || 0);
+    const rate = Math.max(0, i.ratePerUnit || 0);
+    return Math.round(qty * rate * 100) / 100;
+  });
+  const grandTotal =
+    Math.round(lineTotals.reduce((sum, val) => sum + val, 0) * 100) / 100;
+  return { lineTotals, grandTotal };
+}
+
+
