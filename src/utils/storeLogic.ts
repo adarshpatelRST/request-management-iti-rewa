@@ -1,5 +1,7 @@
 import {
+  User,
   UserRole,
+  ItemType,
   MaterialRequest,
   PurchaseOrder,
   ConsolidatedPOItem,
@@ -50,21 +52,74 @@ export function parsePageInput(rawInput: string, totalPages: number): number | n
 }
 
 /**
- * Consolidates multiple APPROVED_FOR_PURCHASE requests into unified line items
- * grouped by (catalogItemId || itemName + itemType + unit).
+ * Normalizes legacy ('TRADE' / 'NON_TRADE' / 'NON-TRADE') and current
+ * ('TENDER' / 'NON_TENDER' / 'NON-TENDER') item classification strings.
+ */
+export function normalizeLegacyItemType(
+  rawType: string | undefined | null
+): ItemType | undefined {
+  if (!rawType) return undefined;
+  const upper = rawType.trim().toUpperCase();
+  if (upper === 'TENDER' || upper === 'TRADE') {
+    return 'TENDER';
+  }
+  if (
+    upper === 'NON_TENDER' ||
+    upper === 'NON-TENDER' ||
+    upper === 'NON_TRADE' ||
+    upper === 'NON-TRADE'
+  ) {
+    return 'NON_TENDER';
+  }
+  return undefined;
+}
+
+/**
+ * Builds the consolidation key for an item:
+ * - TENDER: groups by catalogItemId (or normalized itemName + unit), ignoring specifications.
+ * - NON_TENDER: groups only when trimmed Item Name and Technical Specifications match exactly (+ unit).
+ */
+function getItemConsolidationKey(item: {
+  itemType: ItemType;
+  catalogItemId: string | null;
+  itemName: string;
+  unit: string;
+  specifications?: string;
+}): string {
+  if (item.itemType === 'TENDER') {
+    if (item.catalogItemId) {
+      return `TENDER::CAT::${item.catalogItemId}`;
+    }
+    return `TENDER::NAME::${item.itemName.trim().toLowerCase()}::${item.unit
+      .trim()
+      .toLowerCase()}`;
+  }
+
+  return `NON_TENDER::${item.itemName.trim()}::${(
+    item.specifications || ''
+  ).trim()}::${item.unit.trim().toLowerCase()}`;
+}
+
+/**
+ * Consolidates multiple APPROVED_FOR_PURCHASE requests into unified line items.
+ * TENDER items group by catalogItemId / item name; NON_TENDER items require exact
+ * Item Name + Technical Specifications match.
+ * Optionally filters line items to a single ItemType ('TENDER' or 'NON_TENDER').
  */
 export function consolidateRequestsForPO(
   requests: MaterialRequest[],
-  selectedRequestIds: string[]
+  selectedRequestIds: string[],
+  itemTypeFilter?: ItemType
 ): ConsolidatedPOItem[] {
   const selected = requests.filter((r) => selectedRequestIds.includes(r.id));
   const map = new Map<string, ConsolidatedPOItem>();
 
   for (const req of selected) {
     for (const item of req.items) {
-      const key = item.catalogItemId
-        ? `CAT:${item.catalogItemId}`
-        : `NON:${item.itemName.trim().toLowerCase()}:${item.unit.toLowerCase()}`;
+      if (itemTypeFilter && item.itemType !== itemTypeFilter) {
+        continue;
+      }
+      const key = getItemConsolidationKey(item);
 
       const existing = map.get(key);
       if (existing) {
@@ -78,6 +133,7 @@ export function consolidateRequestsForPO(
             requestId: req.id,
             toName: req.toName,
             department: req.department,
+            awakNumber: req.awakNumber?.trim() || undefined,
             purpose: req.purpose,
             qty: item.requestedQty,
             specifications: item.specifications,
@@ -99,6 +155,7 @@ export function consolidateRequestsForPO(
               requestId: req.id,
               toName: req.toName,
               department: req.department,
+              awakNumber: req.awakNumber?.trim() || undefined,
               purpose: req.purpose,
               qty: item.requestedQty,
               specifications: item.specifications,
@@ -119,7 +176,8 @@ export function consolidateRequestsForPO(
 export function computeFIFOAllocation(
   requests: MaterialRequest[],
   sourceRequestIds: string[],
-  itemsReceived: { itemName: string; qty: number }[]
+  itemsReceived: { itemName: string; qty: number }[],
+  itemTypeFilter?: ItemType
 ): {
   updatedRequests: MaterialRequest[];
   allocations: {
@@ -152,6 +210,9 @@ export function computeFIFOAllocation(
       if (remainingToAllocate <= 0) break;
 
       for (const reqItem of req.items) {
+        if (itemTypeFilter && reqItem.itemType !== itemTypeFilter) {
+          continue;
+        }
         if (
           reqItem.itemName.trim().toLowerCase() === incoming.itemName.trim().toLowerCase()
         ) {
@@ -175,20 +236,17 @@ export function computeFIFOAllocation(
     }
   }
 
-  // Update statuses of target requests based on their item allocations
+  // Update statuses of target requests based on whether all requested quantities are fulfilled
   for (const req of targetRequests) {
     const allItemsFull = req.items.every(
       (i) => (i.allocatedQty || 0) >= i.requestedQty
     );
-    const anyItemAllocated = req.items.some((i) => (i.allocatedQty || 0) > 0);
 
     if (allItemsFull) {
       if (req.status !== 'CLOSED' && req.status !== 'COMPLETED') {
         req.status = 'ITEM_RECEIVED_AT_STORE';
         fullyFulfilledRequestIds.push(req.id);
       }
-    } else if (anyItemAllocated) {
-      req.status = 'PARTIALLY_FULFILLED';
     }
   }
 
@@ -467,7 +525,7 @@ export function isDateInDateRange(
   return true;
 }
 
-export const PREDEFINED_TRADE_ITEM_RATES_BY_CODE: Record<string, number> = {
+export const PREDEFINED_TENDER_ITEM_RATES_BY_CODE: Record<string, number> = {
   'ELC-101': 250,
   'ELC-102': 1450,
   'ELC-103': 2200,
@@ -480,7 +538,7 @@ export const PREDEFINED_TRADE_ITEM_RATES_BY_CODE: Record<string, number> = {
   'COP-601': 350,
 };
 
-export const PREDEFINED_TRADE_ITEM_RATES_BY_NAME: Record<string, number> = {
+export const PREDEFINED_TENDER_ITEM_RATES_BY_NAME: Record<string, number> = {
   'led tube light 20w': 250,
   '1.5mm copper wire roll (90m)': 1450,
   'ceiling fan 48" heavy duty': 2200,
@@ -494,20 +552,20 @@ export const PREDEFINED_TRADE_ITEM_RATES_BY_NAME: Record<string, number> = {
 };
 
 /**
- * Returns the predefined rate per unit (₹) for a Trade catalog item,
+ * Returns the predefined rate per unit (₹) for a Tender catalog item,
  * falling back to estimatedUnitCost or 0 if not found.
  */
-export function getPredefinedTradeRate(
+export function getPredefinedTenderRate(
   catalogItemId: string | null | undefined,
   itemName: string,
   estimatedUnitCost?: number
 ): number {
-  if (catalogItemId && PREDEFINED_TRADE_ITEM_RATES_BY_CODE[catalogItemId] !== undefined) {
-    return PREDEFINED_TRADE_ITEM_RATES_BY_CODE[catalogItemId];
+  if (catalogItemId && PREDEFINED_TENDER_ITEM_RATES_BY_CODE[catalogItemId] !== undefined) {
+    return PREDEFINED_TENDER_ITEM_RATES_BY_CODE[catalogItemId];
   }
   const normalizedName = itemName.trim().toLowerCase();
-  if (PREDEFINED_TRADE_ITEM_RATES_BY_NAME[normalizedName] !== undefined) {
-    return PREDEFINED_TRADE_ITEM_RATES_BY_NAME[normalizedName];
+  if (PREDEFINED_TENDER_ITEM_RATES_BY_NAME[normalizedName] !== undefined) {
+    return PREDEFINED_TENDER_ITEM_RATES_BY_NAME[normalizedName];
   }
   if (typeof estimatedUnitCost === 'number' && estimatedUnitCost > 0) {
     return estimatedUnitCost;
@@ -521,21 +579,29 @@ export interface PreviewLetterConsolidatedItem extends ConsolidatedPOItem {
 }
 
 /**
- * Consolidates items for the Preview Letter Popup by matching:
- * itemType + trimmed lowercase Item Name + trimmed lowercase Technical Specifications.
+ * Consolidates items for the Preview Letter Popup:
+ * - TENDER: groups by catalogItemId / normalized item name (ignores specifications).
+ * - NON_TENDER: groups only when trimmed Item Name and Technical Specifications match exactly.
  */
 export function consolidateItemsForPreviewLetter(
   requests: MaterialRequest[],
-  selectedRequestIds: string[]
+  selectedRequestIds: string[],
+  itemTypeFilter?: ItemType,
+  allowedItemTypesByRequestId?: Map<string, Set<ItemType>>
 ): PreviewLetterConsolidatedItem[] {
   const selected = requests.filter((r) => selectedRequestIds.includes(r.id));
   const map = new Map<string, PreviewLetterConsolidatedItem>();
 
   for (const req of selected) {
+    const allowedForReq = allowedItemTypesByRequestId?.get(req.id);
     for (const item of req.items) {
-      const normalizedName = item.itemName.trim().toLowerCase();
-      const normalizedSpecs = (item.specifications || '').trim().toLowerCase();
-      const key = `${item.itemType}::${normalizedName}::${normalizedSpecs}`;
+      if (itemTypeFilter && item.itemType !== itemTypeFilter) {
+        continue;
+      }
+      if (allowedForReq && !allowedForReq.has(item.itemType)) {
+        continue;
+      }
+      const key = getItemConsolidationKey(item);
 
       const existing = map.get(key);
       if (existing) {
@@ -571,8 +637,8 @@ export function consolidateItemsForPreviewLetter(
           receivedQty: 0,
           specifications: item.specifications?.trim() || '',
           ratePerUnit:
-            item.itemType === 'TRADE'
-              ? getPredefinedTradeRate(
+            item.itemType === 'TENDER'
+              ? getPredefinedTenderRate(
                   item.catalogItemId,
                   item.itemName,
                   item.estimatedUnitCost
@@ -597,9 +663,9 @@ export function consolidateItemsForPreviewLetter(
 }
 
 /**
- * Computes line total (qty * rate) and grand total for Trade order items.
+ * Computes line total (qty * rate) and grand total for Tender order items.
  */
-export function calculateTradeTableTotals(
+export function calculateTenderTableTotals(
   items: { orderedQty: number; ratePerUnit: number }[]
 ): { lineTotals: number[]; grandTotal: number } {
   const lineTotals = items.map((i) => {
@@ -610,6 +676,291 @@ export function calculateTradeTableTotals(
   const grandTotal =
     Math.round(lineTotals.reduce((sum, val) => sum + val, 0) * 100) / 100;
   return { lineTotals, grandTotal };
+}
+
+/**
+ * Determines the ItemType ('TENDER' or 'NON_TENDER') of a PurchaseOrder.
+ * Returns undefined only for legacy mixed orders containing both item types.
+ */
+export function getPurchaseOrderItemType(po: PurchaseOrder): ItemType | undefined {
+  if (po.orderType) {
+    return po.orderType;
+  }
+  const types = new Set(po.consolidatedItems.map((item) => item.itemType));
+  if (types.size === 1) {
+    return Array.from(types)[0];
+  }
+  return undefined;
+}
+
+/**
+ * Returns the set of ItemTypes ('TENDER' / 'NON_TENDER') already covered by
+ * existing PurchaseOrders for a given MaterialRequest ID.
+ */
+export function getCoveredItemTypesForRequest(
+  requestId: string,
+  purchaseOrders: PurchaseOrder[]
+): Set<ItemType> {
+  const covered = new Set<ItemType>();
+  for (const po of purchaseOrders) {
+    if (!po.sourceRequestIds.includes(requestId)) {
+      continue;
+    }
+    if (po.orderType) {
+      covered.add(po.orderType);
+    } else {
+      for (const cItem of po.consolidatedItems) {
+        covered.add(cItem.itemType);
+      }
+    }
+  }
+  return covered;
+}
+
+const NON_PURCHASE_ELIGIBLE_STATUSES = new Set<MaterialRequest['status']>([
+  'PENDING_TS_VERIFICATION',
+  'REVERTED_BY_TS',
+  'REJECTED_BY_TS',
+  'REJECTED_BY_PRINCIPAL',
+  'PENDING_PRINCIPAL_APPROVAL',
+  'APPROVED_FOR_STORE',
+  'ITEM_RECEIVED_AT_STORE',
+  'CLOSED',
+  'COMPLETED',
+]);
+
+/**
+ * Returns the ItemTypes ('TENDER' / 'NON_TENDER') present in a Purchase-routed
+ * requisition that have NOT yet been consolidated into a PurchaseOrder.
+ */
+export function getPendingPurchaseItemTypesForRequest(
+  request: MaterialRequest,
+  purchaseOrders: PurchaseOrder[]
+): ItemType[] {
+  if (NON_PURCHASE_ELIGIBLE_STATUSES.has(request.status)) {
+    return [];
+  }
+  if (
+    request.status !== 'APPROVED_FOR_PURCHASE' &&
+    request.routingDestination !== 'PURCHASE'
+  ) {
+    return [];
+  }
+
+  const covered = getCoveredItemTypesForRequest(request.id, purchaseOrders);
+  const pending: ItemType[] = [];
+  if (
+    request.items.some((i) => i.itemType === 'TENDER') &&
+    !covered.has('TENDER')
+  ) {
+    pending.push('TENDER');
+  }
+  if (
+    request.items.some((i) => i.itemType === 'NON_TENDER') &&
+    !covered.has('NON_TENDER')
+  ) {
+    pending.push('NON_TENDER');
+  }
+  return pending;
+}
+
+/**
+ * Consolidates only the still-unbatched items of selected requisitions for the
+ * Approved Requests Preview Letter modal.
+ */
+export function consolidatePendingItemsForPreviewLetter(
+  requests: MaterialRequest[],
+  selectedRequestIds: string[],
+  purchaseOrders: PurchaseOrder[]
+): PreviewLetterConsolidatedItem[] {
+  const allowedByReq = new Map<string, Set<ItemType>>();
+  for (const req of requests) {
+    if (selectedRequestIds.includes(req.id)) {
+      allowedByReq.set(
+        req.id,
+        new Set(getPendingPurchaseItemTypesForRequest(req, purchaseOrders))
+      );
+    }
+  }
+  return consolidateItemsForPreviewLetter(
+    requests,
+    selectedRequestIds,
+    undefined,
+    allowedByReq
+  );
+}
+
+/**
+ * Resolves consolidated forwarding letter items (including specifications and
+ * predefined Tender rates) for an existing PurchaseOrder using its source
+ * MaterialRequests when present (filtered to the PO's ItemType), falling back
+ * to po.consolidatedItems.
+ */
+export function getPreviewLetterItemsForPurchaseOrder(
+  po: PurchaseOrder,
+  requests: MaterialRequest[]
+): PreviewLetterConsolidatedItem[] {
+  const poItemType = getPurchaseOrderItemType(po);
+  const fromRequests = consolidateItemsForPreviewLetter(
+    requests,
+    po.sourceRequestIds,
+    poItemType
+  );
+  if (fromRequests.length > 0) {
+    return fromRequests;
+  }
+
+  return po.consolidatedItems
+    .filter((item) => !poItemType || item.itemType === poItemType)
+    .map((item, idx) => ({
+      ...item,
+      id: item.id || `pl-po-${idx + 1}`,
+      consolidationKey: getItemConsolidationKey(item),
+      itemName: item.itemName.trim(),
+      specifications: item.specifications?.trim() || '',
+      ratePerUnit:
+        item.itemType === 'TENDER'
+          ? getPredefinedTenderRate(item.catalogItemId, item.itemName)
+          : 0,
+    }));
+}
+
+/**
+ * Returns the Awak (Inward) number for a MaterialRequest, preferring its creation-time
+ * snapshot (`req.awakNumber`) so subsequent Admin TO-Awak edits do not mutate historical requests.
+ */
+export function getRequestAwakNumber(
+  req: MaterialRequest,
+  users: User[]
+): string {
+  const snapshotted = req.awakNumber?.trim();
+  if (snapshotted) {
+    return snapshotted;
+  }
+  const toUser = users.find((u) => u.id === req.toId);
+  return toUser?.awakNumber?.trim() || '';
+}
+
+/**
+ * Resolves unique Awak (Inward) numbers for a set of requisition IDs,
+ * preserving each request's snapshotted Awak number before falling back to TO mapping.
+ */
+export function resolveAwakNumbersForRequests(
+  requestIds: string[],
+  requests: MaterialRequest[],
+  users: User[]
+): string {
+  const uniqueAwak = new Set<string>();
+  for (const reqId of requestIds) {
+    const req = requests.find((r) => r.id === reqId);
+    if (!req) continue;
+    const awak = getRequestAwakNumber(req, users);
+    if (awak) {
+      uniqueAwak.add(awak);
+    }
+  }
+  return Array.from(uniqueAwak).join(', ');
+}
+
+/**
+ * Returns the Awak (Inward) number for a PurchaseOrder, always preserving its recorded
+ * snapshot so later Admin configuration changes do not affect previously created orders.
+ */
+export function getPurchaseOrderAwakNumber(
+  po: PurchaseOrder,
+  requests: MaterialRequest[],
+  users: User[]
+): string {
+  const recordedAwak = po.awakNumber?.trim();
+  if (recordedAwak) {
+    return recordedAwak;
+  }
+  return resolveAwakNumbersForRequests(po.sourceRequestIds, requests, users);
+}
+
+/**
+ * Returns the Jawak (Outward) dispatch number for a PurchaseOrder.
+ */
+export function getPurchaseOrderJawakNumber(po: PurchaseOrder): string {
+  return po.jawakNumber?.trim() || po.avakJavakNumber?.trim() || '';
+}
+
+/**
+ * Resolves unique Awak (Inward) numbers for an individual consolidated PO line item,
+ * preferring snapshots stored on sourceBreakdown entries and source requests.
+ */
+export function getConsolidatedItemAwakNumbers(
+  item: ConsolidatedPOItem,
+  po: PurchaseOrder,
+  requests: MaterialRequest[],
+  users: User[]
+): string[] {
+  const uniqueAwak = new Set<string>();
+  const breakdown = item.sourceBreakdown || [];
+
+  for (const sb of breakdown) {
+    const snap = sb.awakNumber?.trim();
+    if (snap) {
+      uniqueAwak.add(snap);
+    } else {
+      const req = requests.find((r) => r.id === sb.requestId);
+      const fromReq = req ? getRequestAwakNumber(req, users) : '';
+      if (fromReq) {
+        uniqueAwak.add(fromReq);
+      }
+    }
+  }
+
+  if (uniqueAwak.size > 0) {
+    return Array.from(uniqueAwak);
+  }
+
+  const itemKey = getItemConsolidationKey(item);
+  const candidateReqIds = requests
+    .filter(
+      (r) =>
+        po.sourceRequestIds.includes(r.id) &&
+        r.items.some(
+          (ri) =>
+            getItemConsolidationKey(ri) === itemKey ||
+            (ri.itemType === item.itemType &&
+              ri.itemName.trim().toLowerCase() ===
+                item.itemName.trim().toLowerCase())
+        )
+    )
+    .map((r) => r.id);
+
+  const resolved = resolveAwakNumbersForRequests(
+    candidateReqIds,
+    requests,
+    users
+  );
+  if (resolved) {
+    return resolved
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  const poFallback = po.awakNumber?.trim();
+  return poFallback ? [poFallback] : [];
+}
+
+/**
+ * Finds an existing user who already holds the given Awak (Inward) number
+ * (case-insensitive, trimmed comparison), excluding an optional userId during edits.
+ */
+export function findDuplicateAwakHolder(
+  users: User[],
+  awakNumber: string,
+  excludeUserId?: string
+): User | undefined {
+  const normalized = awakNumber.trim().toLowerCase();
+  if (!normalized) return undefined;
+  return users.find(
+    (u) =>
+      u.id !== excludeUserId &&
+      (u.awakNumber || '').trim().toLowerCase() === normalized
+  );
 }
 
 

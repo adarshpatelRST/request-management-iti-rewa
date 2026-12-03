@@ -254,3 +254,30 @@
     break-inside: avoid !important;
   }
 }
+
+/* Mobile / narrow-viewport screen preview: allow horizontal table scroll without affecting print output */
+@media screen and (max-width: 880px) {
+  #printable-forwarding-letter .letter-preview-table {
+    min-width: 680px;
+  }
+}
+
+/* Prevent background page scrolling while any modal dialog or locked popup is open */
+@media screen {
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  html:has([role="dialog"], [data-scroll-lock="true"]),
+  html:has([role="dialog"], [data-scroll-lock="true"]) body {
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+  }
+
+  [role="dialog"],
+  [role="dialog"] *,
+  [data-scroll-lock="true"],
+  [data-scroll-lock="true"] * {
+    overscroll-behavior: contain;
+  }
+}

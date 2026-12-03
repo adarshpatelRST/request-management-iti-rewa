@@ -41,8 +41,6 @@ export const PurchaseDashboardPage: React.FC = () => {
       icon: Printer,
       color: 'text-[#1e3a8a]',
       bg: 'bg-indigo-50 border-indigo-200',
-      actionLabel: t('purchase.kpi.consolidateAndPrint'),
-      onClick: () => navigate('/purchase/approved'),
     },
     {
       label: t('purchase.kpi.printedAwaitingAvak'),
@@ -51,8 +49,6 @@ export const PurchaseDashboardPage: React.FC = () => {
       icon: FileSpreadsheet,
       color: 'text-amber-700',
       bg: 'bg-amber-50 border-amber-200',
-      actionLabel: t('purchase.kpi.recordAvakJavak'),
-      onClick: () => navigate('/purchase/orders'),
     },
     {
       label: t('purchase.kpi.purchaseInProgress'),
@@ -61,8 +57,6 @@ export const PurchaseDashboardPage: React.FC = () => {
       icon: Truck,
       color: 'text-[#0f766e]',
       bg: 'bg-teal-50 border-teal-200',
-      actionLabel: t('purchase.kpi.trackOrders'),
-      onClick: () => navigate('/purchase/orders'),
     },
     {
       label: t('purchase.kpi.completedOrders'),
@@ -71,8 +65,6 @@ export const PurchaseDashboardPage: React.FC = () => {
       icon: CheckCircle2,
       color: 'text-emerald-700',
       bg: 'bg-emerald-50 border-emerald-200',
-      actionLabel: t('purchase.kpi.viewPoRegister'),
-      onClick: () => navigate('/purchase/orders'),
     },
   ];
 
@@ -267,16 +259,8 @@ export const PurchaseDashboardPage: React.FC = () => {
                   <Icon className="w-5 h-5" />
                 </div>
               </div>
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-500 truncate">{kpi.sub}</span>
-                <button
-                  type="button"
-                  onClick={kpi.onClick}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1e3a8a] hover:underline shrink-0 cursor-pointer"
-                >
-                  <span>{kpi.actionLabel}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+              <div className="pt-3 border-t border-slate-100">
+                <p className="text-[11px] text-slate-500 leading-relaxed">{kpi.sub}</p>
               </div>
             </div>
           );

@@ -4,6 +4,8 @@ import { format } from 'date-fns';
 import { MaterialRequest } from '../../types';
 import { StatusBadge } from './StatusBadge';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { useStore } from '../../context/StoreContext';
+import { getRequestAwakNumber } from '../../utils/storeLogic';
 
 export interface RequestDetailsModalProps {
   request: MaterialRequest | null;
@@ -36,8 +38,11 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
   footerActions,
 }) => {
   const { t, language } = useLanguage();
+  const { users } = useStore();
 
   if (!request) return null;
+
+  const requestAwakNumber = getRequestAwakNumber(request, users);
 
   const localizedTrade =
     t(`trade.${request.department}`) !== `trade.${request.department}`
@@ -62,6 +67,11 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
               {request.id}
             </span>
             <StatusBadge status={request.status} />
+            {requestAwakNumber && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap">
+                {language === 'hi' ? 'आवक:' : 'Awak:'} {requestAwakNumber}
+              </span>
+            )}
           </div>
           <button
             type="button"

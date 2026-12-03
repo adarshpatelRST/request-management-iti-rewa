@@ -6,7 +6,7 @@ export type UserRole =
   | 'STORE_MANAGER'
   | 'ADMIN';
 
-export type ItemType = 'TRADE' | 'NON_TRADE';
+export type ItemType = 'TENDER' | 'NON_TENDER';
 
 export type RequestStatus =
   | 'PENDING_TS_VERIFICATION'
@@ -52,6 +52,7 @@ export interface User {
   department: string;
   designation?: string;
   assignedTsId?: string;
+  awakNumber?: string;
   phone?: string;
 }
 
@@ -63,6 +64,7 @@ export interface CreateUserPayload {
   department: string;
   designation?: string;
   assignedTsId?: string;
+  awakNumber?: string;
   phone?: string;
 }
 
@@ -73,6 +75,7 @@ export interface UpdateUserPayload {
   department: string;
   designation?: string;
   assignedTsId?: string;
+  awakNumber?: string;
   phone?: string;
 }
 
@@ -128,6 +131,7 @@ export interface MaterialRequest {
   remarksHistory: RemarkEntry[];
   routingDestination?: RoutingDestination;
   linkedPoId?: string;
+  awakNumber?: string;
   avakJavakNo?: string;
   createdAt: string;
   updatedAt: string;
@@ -151,6 +155,7 @@ export interface ConsolidatedPOItem {
     requestId: string;
     toName: string;
     department: string;
+    awakNumber?: string;
     purpose?: string;
     qty: number;
     specifications?: string;
@@ -181,7 +186,10 @@ export interface ChallanRecord {
 
 export interface PurchaseOrder {
   id: string;
+  orderType?: ItemType;
   status: PurchaseOrderStatus;
+  awakNumber?: string;
+  jawakNumber?: string;
   avakJavakNumber: string;
   avakDate?: string;
   procurementMode:
@@ -292,7 +300,8 @@ export interface StoreContextType {
   createPrintedPurchaseBatch: (
     requestIds: string[],
     procurementMode?: PurchaseOrder['procurementMode'],
-    remarks?: string
+    remarks?: string,
+    itemType?: ItemType
   ) => PurchaseOrder;
   recordAvakJavakAndGenerateOrder: (
     poId: string,
@@ -322,5 +331,6 @@ export interface StoreContextType {
   updateUser: (userId: string, payload: UpdateUserPayload) => { success: boolean; error?: string; user?: User };
   upsertCatalogItem: (item: Omit<CatalogItem, 'id'> & { id?: string }) => CatalogItem;
   updateToTsMapping: (toUserId: string, newTsUserId: string) => void;
+  updateToAwakNumber: (toUserId: string, awakNumber: string) => { success: boolean; error?: string };
   recordAuditLog: (entry: Omit<AuditLogEntry, 'id' | 'timestamp'>) => void;
 }

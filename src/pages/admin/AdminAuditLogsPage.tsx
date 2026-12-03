@@ -12,6 +12,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { ModuleFilterBar } from '../../components/ui/ModuleFilterBar';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { AuditLogEntry } from '../../types';
 
 export const AdminAuditLogsPage: React.FC = () => {
@@ -112,21 +113,20 @@ export const AdminAuditLogsPage: React.FC = () => {
     },
     {
       id: 'actions',
-      header: language === 'hi' ? 'JSON अंतर' : 'JSON Diff',
+      header: t('col.actions'),
       accessor: (l) => l.id,
       align: 'right',
-      width: '150px',
-      minWidth: '140px',
+      width: '76px',
+      minWidth: '72px',
+      wrapText: false,
       cell: (l) => (
-        <button
-          type="button"
-          aria-label={`View JSON Diff for ${l.id}`}
+        <ActionIconButton
+          icon={<Code2 className="w-4 h-4" />}
+          label={language === 'hi' ? 'JSON अंतर देखें' : 'View JSON Diff'}
+          ariaLabel={`View JSON Diff for ${l.id}`}
+          variant="indigo"
           onClick={() => setSelectedLog(l)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer whitespace-nowrap"
-        >
-          <Code2 className="w-3.5 h-3.5" />
-          <span>{language === 'hi' ? 'JSON अंतर देखें' : 'View JSON Diff'}</span>
-        </button>
+        />
       ),
     },
   ];
@@ -279,16 +279,16 @@ export const AdminAuditLogsPage: React.FC = () => {
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+            <div className="px-6 py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <ArrowRightLeft className="w-5 h-5 text-teal-400" />
+                <ArrowRightLeft className="w-5 h-5 text-[#0f766e]" />
                 <div>
-                  <h2 id="json-diff-modal-title" className="text-sm font-bold">
+                  <h2 id="json-diff-modal-title" className="text-sm font-bold text-slate-900">
                     {language === 'hi'
                       ? `ऑडिट प्रति स्नैपशॉट — ${selectedLog.entityId}`
                       : `Audit Copy Snapshot Inspector — ${selectedLog.entityId}`}
                   </h2>
-                  <p className="text-[11px] text-slate-300 font-mono">
+                  <p className="text-[11px] text-slate-500 font-mono">
                     {selectedLog.actionType} • By {selectedLog.actorName} (
                     {selectedLog.actorRole}) •{' '}
                     {format(new Date(selectedLog.timestamp), 'dd MMM yyyy, HH:mm:ss')}
@@ -299,7 +299,7 @@ export const AdminAuditLogsPage: React.FC = () => {
                 type="button"
                 aria-label="Close JSON Diff Modal"
                 onClick={() => setSelectedLog(null)}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

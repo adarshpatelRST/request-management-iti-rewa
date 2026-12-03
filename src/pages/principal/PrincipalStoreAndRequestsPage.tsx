@@ -9,6 +9,7 @@ import { ModuleFilterBar, FilterField } from '../../components/ui/ModuleFilterBa
 import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/StatusBadge';
 import { DropSearch } from '../../components/ui/DropSearch';
 import { RequestDetailsModal } from '../../components/ui/RequestDetailsModal';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { CatalogItem, MaterialRequest } from '../../types';
 
 export const PrincipalStoreViewPage: React.FC = () => {
@@ -292,15 +293,13 @@ export const PrincipalAllRequestsPage: React.FC = () => {
         <div className="text-xs">
           <p className="font-semibold text-slate-800">
             {row.routingDestination
-              ? `${language === 'hi' ? 'अग्रेषित:' : 'Routed:'} ${
-                  row.routingDestination === 'PURCHASE'
-                    ? language === 'hi'
-                      ? 'क्रय शाखा'
-                      : 'PURCHASE'
-                    : language === 'hi'
-                    ? 'भंडार'
-                    : 'STORE'
-                }`
+              ? row.routingDestination === 'PURCHASE'
+                ? language === 'hi'
+                  ? 'क्रय शाखा'
+                  : 'PURCHASE'
+                : language === 'hi'
+                ? 'भंडार'
+                : 'STORE'
               : '—'}
           </p>
           {row.linkedPoId && (
@@ -331,18 +330,17 @@ export const PrincipalAllRequestsPage: React.FC = () => {
       key: 'actions',
       header: t('col.actions'),
       align: 'right',
-      width: '110px',
+      width: '76px',
+      minWidth: '72px',
       wrapText: false,
       render: (row) => (
-        <button
-          type="button"
-          aria-label={`View details for ${row.id}`}
+        <ActionIconButton
+          icon={<Eye className="w-4 h-4" />}
+          label={t('action.view')}
+          ariaLabel={`View details for ${row.id}`}
+          variant="indigo"
           onClick={() => setSelectedRequest(row)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer"
-        >
-          <Eye className="w-3.5 h-3.5" />
-          <span>{t('action.view')}</span>
-        </button>
+        />
       ),
     },
   ];
@@ -444,11 +442,6 @@ export const PrincipalAllRequestsPage: React.FC = () => {
                 id: 'PRINTED_AWAITING_AVAK_JAVAK',
                 label: language === 'hi' ? 'पत्र प्रिंट • आवक/जावक प्रतीक्षारत' : 'Printed • Awaiting Avak/Javak',
                 subLabel: language === 'hi' ? 'शासकीय पत्र प्रिंट' : 'Official letter printed',
-              },
-              {
-                id: 'PARTIALLY_FULFILLED',
-                label: language === 'hi' ? 'आंशिक सामग्री प्राप्त' : 'Partially Fulfilled',
-                subLabel: language === 'hi' ? 'आंशिक सामग्री प्रेषित' : 'Partial items dispatched',
               },
               {
                 id: 'ITEM_RECEIVED_AT_STORE',

@@ -15,10 +15,12 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
 import { FormTextarea } from '../../components/ui/FormFields';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
+import { getRequestAwakNumber } from '../../utils/storeLogic';
 import { MaterialRequest } from '../../types';
 
 export const StoreDirectIssuesPage: React.FC = () => {
-  const { requests, catalogItems, issueDirectFromStore } = useStore();
+  const { requests, users, issueDirectFromStore } = useStore();
   const { t, language } = useLanguage();
 
   const directIssueQueue = requests.filter(
@@ -26,7 +28,7 @@ export const StoreDirectIssuesPage: React.FC = () => {
   );
 
   const [selectedReq, setSelectedReq] = useState<MaterialRequest | null>(null);
-  const [issuedQtyMap, setIssuedQtyMap] = useState<Record<string, number>>({});
+  const [issuedQtyMap, setIssuedQtyMap] = useState<Record<string, string>>({});
   const [issueNote, setIssueNote] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -39,12 +41,10 @@ export const StoreDirectIssuesPage: React.FC = () => {
     );
     setErrorMsg('');
 
-    const defaults: Record<string, number> = {};
+    const defaults: Record<string, string> = {};
     for (const item of req.items) {
       const needed = Math.max(0, item.requestedQty - (item.receivedQty ?? 0));
-      const cat = catalogItems.find((c) => c.id === item.catalogItemId);
-      const avail = cat ? cat.currentStock : needed;
-      defaults[item.id] = Math.min(needed, avail);
+      defaults[item.id] = String(needed);
     }
     setIssuedQtyMap(defaults);
   };
@@ -53,10 +53,16 @@ export const StoreDirectIssuesPage: React.FC = () => {
     e.preventDefault();
     if (!selectedReq) return;
 
+    const numericIssuedQtyMap: Record<string, number> = {};
+    for (const item of selectedReq.items) {
+      numericIssuedQtyMap[item.id] =
+        Number.parseInt(issuedQtyMap[item.id] || '0', 10) || 0;
+    }
+
     const result = issueDirectFromStore(
       selectedReq.id,
       issueNote.trim() || undefined,
-      issuedQtyMap
+      numericIssuedQtyMap
     );
 
     if (!result.success) {
@@ -99,10 +105,13 @@ export const StoreDirectIssuesPage: React.FC = () => {
       header: t('col.requestId'),
       accessor: (r) => r.id,
       sortable: true,
+      width: '140px',
+      minWidth: '130px',
+      wrapText: false,
       cell: (r) => (
         <div>
-          <span className="font-mono font-bold text-[#1e3a8a]">{r.id}</span>
-          <p className="text-[11px] font-mono text-slate-500">
+          <span className="font-mono font-bold text-[#1e3a8a] whitespace-nowrap">{r.id}</span>
+          <p className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
             {format(new Date(r.createdAt), 'dd MMM yyyy')}
           </p>
         </div>
@@ -125,36 +134,6 @@ export const StoreDirectIssuesPage: React.FC = () => {
       ),
     },
     {
-      id: 'items',
-      header:
-        language === 'hi'
-          ? 'मांगी गई सामग्री बनाम भंडार स्टॉक'
-          : 'Requested Material vs Store Stock',
-      accessor: (r) => r.items.map((i) => i.itemName).join(', '),
-      cell: (r) => (
-        <div className="space-y-1.5">
-          {r.items.map((item) => {
-            const cat = catalogItems.find((c) => c.id === item.catalogItemId);
-            const stock = cat?.currentStock ?? 0;
-            return (
-              <div key={item.id} className="text-xs flex items-center gap-2">
-                <span className="font-semibold text-slate-900">
-                  {item.itemName}
-                </span>
-                <span className="font-mono text-slate-600">
-                  {language === 'hi' ? 'मांग:' : 'Req:'}{' '}
-                  <strong>{item.requestedQty}</strong> {item.unit}
-                </span>
-                <span className="font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  {language === 'hi' ? 'स्टॉक में:' : 'In Stock:'} {stock} {item.unit}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      ),
-    },
-    {
       id: 'status',
       header: t('col.status'),
       accessor: (r) => r.status,
@@ -165,16 +144,19 @@ export const StoreDirectIssuesPage: React.FC = () => {
       header: t('col.actions'),
       accessor: (r) => r.id,
       align: 'right',
+      width: '76px',
+      minWidth: '72px',
+      wrapText: false,
       cell: (r) => (
-        <button
-          type="button"
-          aria-label={`Issue Stock to TO for ${r.id}`}
+        <ActionIconButton
+          icon={<PackageCheck className="w-4 h-4" />}
+          label={
+            language === 'hi' ? 'टी.ओ. को सामग्री प्रदाय करें' : 'Issue Stock to TO'
+          }
+          ariaLabel={`Issue Stock to TO for ${r.id}`}
+          variant="teal"
           onClick={() => openIssueModal(r)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#0f766e] hover:bg-[#115e59] shadow-2xs transition-colors cursor-pointer"
-        >
-          <PackageCheck className="w-3.5 h-3.5" />
-          <span>{language === 'hi' ? 'टी.ओ. को सामग्री प्रदाय करें' : 'Issue Stock to TO'}</span>
-        </button>
+        />
       ),
     },
   ];
@@ -218,7 +200,9 @@ export const StoreDirectIssuesPage: React.FC = () => {
       </div>
 
       {/* Modal: Issue Stock to TO */}
-      {selectedReq && (
+      {selectedReq && (() => {
+        const selectedReqAwak = getRequestAwakNumber(selectedReq, users);
+        return (
         <div
           role="dialog"
           aria-modal="true"
@@ -226,16 +210,23 @@ export const StoreDirectIssuesPage: React.FC = () => {
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden">
-            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 gap-2">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <CheckSquare className="w-5 h-5 text-teal-400 shrink-0" />
+                <CheckSquare className="w-5 h-5 text-[#0f766e] shrink-0" />
                 <div className="min-w-0">
-                  <h2 id="direct-issue-modal-title" className="text-sm font-bold truncate">
-                    {language === 'hi'
-                      ? `टी.ओ. को सामग्री प्रदाय — ${selectedReq.id}`
-                      : `Issue Stock to TO — ${selectedReq.id}`}
-                  </h2>
-                  <p className="text-[11px] text-slate-300 truncate hidden sm:block">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 id="direct-issue-modal-title" className="text-sm font-bold text-slate-900 truncate">
+                      {language === 'hi'
+                        ? `टी.ओ. को सामग्री प्रदाय — ${selectedReq.id}`
+                        : `Issue Stock to TO — ${selectedReq.id}`}
+                    </h2>
+                    {selectedReqAwak && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-teal-50 text-[#0f766e] border border-teal-200 whitespace-nowrap shrink-0">
+                        {language === 'hi' ? 'आवक:' : 'Awak:'} {selectedReqAwak}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate hidden sm:block">
                     {language === 'hi' ? 'प्राप्तकर्ता' : 'Recipient'}: {selectedReq.toName} (
                     {t(`trade.${selectedReq.department}`) !== `trade.${selectedReq.department}`
                       ? t(`trade.${selectedReq.department}`)
@@ -245,12 +236,12 @@ export const StoreDirectIssuesPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <VoiceTypeToggle targetInputId="store-issue-note" size="xs" variant="dark" />
+                <VoiceTypeToggle targetInputId="store-issue-note" size="xs" variant="light" />
                 <button
                   type="button"
                   aria-label="Close Direct Issue Modal"
                   onClick={() => setSelectedReq(null)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -258,8 +249,8 @@ export const StoreDirectIssuesPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleConfirmDirectIssue} noValidate className="p-6 space-y-4">
-              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-[300px] overflow-y-auto">
-                <table className="w-full text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto overflow-y-auto max-h-[300px]">
+                <table className="w-full min-w-[460px] text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-700">
                     <tr>
                       <th className="px-3 py-2 text-left font-bold">
@@ -268,9 +259,6 @@ export const StoreDirectIssuesPage: React.FC = () => {
                       <th className="px-3 py-2 text-right font-bold">
                         {language === 'hi' ? 'मांगी गई मात्रा' : 'Requested Qty'}
                       </th>
-                      <th className="px-3 py-2 text-right font-bold">
-                        {language === 'hi' ? 'वर्तमान भंडार स्टॉक' : 'Current Store Stock'}
-                      </th>
                       <th className="px-3 py-2 text-right font-bold w-36">
                         {language === 'hi' ? 'प्रदाय की जाने वाली मात्रा' : 'Issued Qty Now'}
                       </th>
@@ -278,15 +266,11 @@ export const StoreDirectIssuesPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {selectedReq.items.map((item) => {
-                      const cat = catalogItems.find(
-                        (c) => c.id === item.catalogItemId
-                      );
-                      const currentStock = cat?.currentStock ?? 0;
                       const needed = Math.max(
                         0,
                         item.requestedQty - (item.receivedQty ?? 0)
                       );
-                      const val = issuedQtyMap[item.id] ?? needed;
+                      const val = issuedQtyMap[item.id] ?? String(needed);
 
                       return (
                         <tr key={item.id}>
@@ -296,26 +280,29 @@ export const StoreDirectIssuesPage: React.FC = () => {
                           <td className="px-3 py-2.5 text-right font-mono">
                             {needed} {item.unit}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-700">
-                            {currentStock} {item.unit}
-                          </td>
                           <td className="px-3 py-2.5 text-right">
                             <input
-                              type="number"
+                              type="text"
+                              inputMode="numeric"
                               aria-label={`Issued Qty Now for ${item.itemName}`}
-                              min={0}
-                              max={Math.min(needed, currentStock)}
                               value={val}
                               onChange={(e) => {
-                                const num = Number.parseInt(
-                                  e.target.value || '0',
-                                  10
-                                );
+                                const raw = e.target.value;
+                                if (!/^\d*$/.test(raw)) return;
+                                const normalized = raw.replace(/^0+(?=\d)/, '');
                                 setIssuedQtyMap((prev) => ({
                                   ...prev,
-                                  [item.id]: Number.isNaN(num) ? 0 : num,
+                                  [item.id]: normalized,
                                 }));
                                 setErrorMsg('');
+                              }}
+                              onBlur={() => {
+                                if ((issuedQtyMap[item.id] ?? '') === '') {
+                                  setIssuedQtyMap((prev) => ({
+                                    ...prev,
+                                    [item.id]: '0',
+                                  }));
+                                }
                               }}
                               className="w-24 px-2.5 py-1.5 text-right font-mono font-bold text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]"
                             />
@@ -364,7 +351,8 @@ export const StoreDirectIssuesPage: React.FC = () => {
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

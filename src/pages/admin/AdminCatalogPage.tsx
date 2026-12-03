@@ -17,6 +17,7 @@ import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
 import { FormInput } from '../../components/ui/FormFields';
 import { DropSearch } from '../../components/ui/DropSearch';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { CatalogItem } from '../../types';
 
 export const AdminCatalogPage: React.FC = () => {
@@ -176,8 +177,8 @@ export const AdminCatalogPage: React.FC = () => {
 
     toast.success(
       language === 'hi'
-        ? `मास्टर ट्रेड कैटलॉग ${editingItem ? 'अद्यतन किया गया' : 'सफलतापूर्वक जोड़ा गया'}: ${saved.code} — ${saved.name}`
-        : `Master Trade Catalog ${editingItem ? 'updated' : 'created'}: ${saved.code} — ${saved.name}`
+        ? `मास्टर निविदा कैटलॉग ${editingItem ? 'अद्यतन किया गया' : 'सफलतापूर्वक जोड़ा गया'}: ${saved.code} — ${saved.name}`
+        : `Master Tender Catalog ${editingItem ? 'updated' : 'created'}: ${saved.code} — ${saved.name}`
     );
     setModalOpen(false);
   };
@@ -265,18 +266,17 @@ export const AdminCatalogPage: React.FC = () => {
       header: t('col.actions'),
       accessor: (c) => c.id,
       align: 'right',
-      width: '70px',
-      minWidth: '70px',
+      width: '72px',
+      minWidth: '68px',
+      wrapText: false,
       cell: (c) => (
-        <button
-          type="button"
-          title={`Edit Trade Item ${c.name}`}
-          aria-label={`Edit Trade Item ${c.name}`}
+        <ActionIconButton
+          icon={<Edit3 className="w-4 h-4" />}
+          label={language === 'hi' ? 'सामग्री संपादित करें' : 'Edit Item'}
+          ariaLabel={`Edit Tender Item ${c.name}`}
+          variant="neutral"
           onClick={() => openModal(c)}
-          className="p-2 rounded-lg text-slate-600 hover:text-[#1e3a8a] bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 transition-colors cursor-pointer"
-        >
-          <Edit3 className="w-4 h-4" />
-        </button>
+        />
       ),
     },
   ];
@@ -285,11 +285,11 @@ export const AdminCatalogPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         badgeText={language === 'hi' ? 'मास्टर सामग्री सूची' : 'MASTER PRODUCT CATALOG'}
-        title={language === 'hi' ? 'ट्रेड सामग्री सूची प्रबंधन' : 'Master Trade Catalog Management'}
+        title={language === 'hi' ? 'निविदा सामग्री सूची प्रबंधन' : 'Master Tender Catalog Management'}
         subtitle={
           language === 'hi'
-            ? 'मानकीकृत ट्रेड सामग्री एवं माप इकाइयां जोड़ें या संपादित करें। परिवर्तन तुरंत प्रशिक्षण अधिकारी मांग पत्र सूची में दिखेंगे।'
-            : 'Add or edit standardized Trade catalog items and units of measure. Changes immediately sync to Training Officer requisition dropdowns.'
+            ? 'मानकीकृत निविदा सामग्री एवं माप इकाइयां जोड़ें या संपादित करें। परिवर्तन तुरंत प्रशिक्षण अधिकारी मांग पत्र सूची में दिखेंगे।'
+            : 'Add or edit standardized Tender catalog items and units of measure. Changes immediately sync to Training Officer requisition dropdowns.'
         }
         actions={
           <button
@@ -339,12 +339,12 @@ export const AdminCatalogPage: React.FC = () => {
           data={filteredCatalog}
           columns={columns}
           keyExtractor={(c) => c.id}
-          emptyTitle="No Matching Trade Catalog Items"
-          emptyDescription="Adjust your search query or add a new Trade catalog item above."
+          emptyTitle="No Matching Tender Catalog Items"
+          emptyDescription="Adjust your search query or add a new Tender catalog item above."
         />
       </div>
 
-      {/* Modal: Add / Edit Trade Item */}
+      {/* Modal: Add / Edit Tender Item */}
       {modalOpen && (
         <div
           role="dialog"
@@ -353,26 +353,26 @@ export const AdminCatalogPage: React.FC = () => {
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
-            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 gap-2">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <BookOpen className="w-5 h-5 text-teal-400 shrink-0" />
-                <h2 id="catalog-modal-title" className="text-sm font-bold truncate">
+                <BookOpen className="w-5 h-5 text-[#1e3a8a] shrink-0" />
+                <h2 id="catalog-modal-title" className="text-sm font-bold text-slate-900 truncate">
                   {editingItem
                     ? (language === 'hi'
-                        ? `ट्रेड सामग्री संपादित करें — ${editingItem.code}`
-                        : `Edit Trade Catalog Item — ${editingItem.code}`)
+                        ? `निविदा सामग्री संपादित करें — ${editingItem.code}`
+                        : `Edit Tender Catalog Item — ${editingItem.code}`)
                     : (language === 'hi'
-                        ? 'नवीन ट्रेड सामग्री जोड़ें'
-                        : 'Add New Trade Catalog Item')}
+                        ? 'नवीन निविदा सामग्री जोड़ें'
+                        : 'Add New Tender Catalog Item')}
                 </h2>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <VoiceTypeToggle size="xs" variant="dark" />
+                <VoiceTypeToggle size="xs" variant="light" />
                 <button
                   type="button"
                   aria-label="Close Catalog Modal"
                   onClick={() => setModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -513,7 +513,7 @@ export const AdminCatalogPage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#1e3a8a] hover:bg-[#172554] shadow-2xs cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{language === 'hi' ? 'सामग्री सहेजें' : 'Save Trade Item'}</span>
+                  <span>{language === 'hi' ? 'सामग्री सहेजें' : 'Save Tender Item'}</span>
                 </button>
               </div>
             </form>

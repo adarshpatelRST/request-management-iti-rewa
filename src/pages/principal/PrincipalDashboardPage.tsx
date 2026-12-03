@@ -167,16 +167,16 @@ export const PrincipalDashboardPage: React.FC<PrincipalDashboardPageProps> = ({
     ];
   }, [requests, language]);
 
-  const { tradeItemCount, nonTradeItemCount } = useMemo(() => {
-    let trade = 0;
-    let nonTrade = 0;
+  const { tenderItemCount, nonTenderItemCount } = useMemo(() => {
+    let tender = 0;
+    let nonTender = 0;
     requests.forEach((r) =>
       r.items.forEach((i) => {
-        if (i.itemType === 'TRADE') trade += 1;
-        else nonTrade += 1;
+        if (i.itemType === 'TENDER') tender += 1;
+        else nonTender += 1;
       })
     );
-    return { tradeItemCount: trade, nonTradeItemCount: nonTrade };
+    return { tenderItemCount: tender, nonTenderItemCount: nonTender };
   }, [requests]);
 
   return (
@@ -243,7 +243,7 @@ export const PrincipalDashboardPage: React.FC<PrincipalDashboardPageProps> = ({
               {totalIndents}
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {language === 'hi' ? 'समस्त ट्रेड एवं गैर-ट्रेड मांग पत्र' : 'All Trade & Non-Trade Requisitions'}
+              {language === 'hi' ? 'समस्त निविदा एवं गैर-निविदा मांग पत्र' : 'All Tender & Non-Tender Requisitions'}
             </p>
           </div>
           <div className="w-10 h-10 rounded-lg bg-indigo-50 text-[#1e3a8a] flex items-center justify-center shrink-0">
@@ -415,22 +415,22 @@ export const PrincipalDashboardPage: React.FC<PrincipalDashboardPageProps> = ({
             </ResponsiveContainer>
           </div>
 
-          {/* Summary Pills for Trade vs Non-Trade Item Counts */}
+          {/* Summary Pills for Tender vs Non-Tender Item Counts */}
           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
             <span className="text-xs font-semibold text-slate-600 shrink-0">
               {language === 'hi' ? 'मद वर्गीकरण विभाजन:' : 'Line-Item Classification Split:'}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 shrink-0">
-                <StatusBadge status="TRADE" />
+                <StatusBadge status="TENDER" />
                 <span className="font-mono text-xs font-bold text-slate-900 whitespace-nowrap">
-                  {tradeItemCount} {language === 'hi' ? 'मद' : 'items'}
+                  {tenderItemCount} {language === 'hi' ? 'मद' : 'items'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <StatusBadge status="NON_TRADE" />
+                <StatusBadge status="NON_TENDER" />
                 <span className="font-mono text-xs font-bold text-slate-900 whitespace-nowrap">
-                  {nonTradeItemCount} {language === 'hi' ? 'मद' : 'items'}
+                  {nonTenderItemCount} {language === 'hi' ? 'मद' : 'items'}
                 </span>
               </div>
             </div>

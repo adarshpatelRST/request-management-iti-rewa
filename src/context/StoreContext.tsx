@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { toast } from 'sonner';
 import {
   User,
+  ItemType,
   CatalogItem,
   MaterialRequest,
   PurchaseOrder,
@@ -24,6 +25,12 @@ import {
 import {
   consolidateRequestsForPO,
   computeFIFOAllocation,
+  findDuplicateAwakHolder,
+  getPendingPurchaseItemTypesForRequest,
+  getPurchaseOrderItemType,
+  getRequestAwakNumber,
+  normalizeLegacyItemType,
+  resolveAwakNumbersForRequests,
 } from '../utils/storeLogic';
 
 const STORAGE_KEYS = {
@@ -46,14 +53,55 @@ function loadFromStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function migrateAuditDataPayload(
+  data: Record<string, unknown> | null
+): Record<string, unknown> | null {
+  if (!data) return null;
+  const next: Record<string, unknown> = { ...data };
+
+  if (typeof next.orderType === 'string') {
+    next.orderType = normalizeLegacyItemType(next.orderType) ?? next.orderType;
+  }
+
+  for (const listKey of ['items', 'consolidatedItems'] as const) {
+    const arr = next[listKey];
+    if (Array.isArray(arr)) {
+      next[listKey] = arr.map((entry) => {
+        if (!entry || typeof entry !== 'object') return entry;
+        const itemObj = { ...(entry as Record<string, unknown>) };
+        if (typeof itemObj.type === 'string') {
+          itemObj.type = normalizeLegacyItemType(itemObj.type) ?? itemObj.type;
+        }
+        if (typeof itemObj.itemType === 'string') {
+          itemObj.itemType =
+            normalizeLegacyItemType(itemObj.itemType) ?? itemObj.itemType;
+        }
+        return itemObj;
+      });
+    }
+  }
+
+  return next;
+}
+
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [users, setUsers] = useState<User[]>(() => {
     const loaded = loadFromStorage<User[]>(STORAGE_KEYS.USERS, SEED_USERS);
-    const existingIds = new Set(loaded.map((u) => u.id));
+    const seedById = new Map(SEED_USERS.map((su) => [su.id, su]));
+    const backfilled = loaded.map((u) => {
+      if (u.role === 'TO' && u.awakNumber === undefined) {
+        const seedMatch = seedById.get(u.id);
+        if (seedMatch?.awakNumber) {
+          return { ...u, awakNumber: seedMatch.awakNumber };
+        }
+      }
+      return u;
+    });
+    const existingIds = new Set(backfilled.map((u) => u.id));
     const missing = SEED_USERS.filter((su) => !existingIds.has(su.id));
-    return missing.length > 0 ? [...loaded, ...missing] : loaded;
+    return missing.length > 0 ? [...backfilled, ...missing] : backfilled;
   });
   const [currentUser, setCurrentUser] = useState<User | null>(() =>
     loadFromStorage<User | null>(STORAGE_KEYS.CURRENT_USER, null)
@@ -68,13 +116,74 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const loaded = loadFromStorage<MaterialRequest[]>(STORAGE_KEYS.REQUESTS, SEED_REQUESTS);
     const existingIds = new Set(loaded.map((r) => r.id));
     const missing = SEED_REQUESTS.filter((sr) => !existingIds.has(sr.id));
-    return missing.length > 0 ? [...loaded, ...missing] : loaded;
+    const merged = missing.length > 0 ? [...loaded, ...missing] : loaded;
+    return merged.map((r) => {
+      const normalizedStatus =
+        r.status === 'PARTIALLY_FULFILLED'
+          ? r.routingDestination === 'STORE'
+            ? ('APPROVED_FOR_STORE' as const)
+            : ('PURCHASE_IN_PROGRESS' as const)
+          : r.status;
+      const toUser = users.find((u) => u.id === r.toId);
+      const backfilledAwak =
+        r.awakNumber !== undefined ? r.awakNumber : toUser?.awakNumber?.trim() || '';
+      return {
+        ...r,
+        status: normalizedStatus,
+        awakNumber: backfilledAwak,
+        items: r.items.map((item) => ({
+          ...item,
+          itemType: normalizeLegacyItemType(item.itemType) ?? item.itemType,
+        })),
+      };
+    });
   });
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() =>
-    loadFromStorage<PurchaseOrder[]>(STORAGE_KEYS.PURCHASE_ORDERS, SEED_PURCHASE_ORDERS)
-  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() => {
+    const loaded = loadFromStorage<PurchaseOrder[]>(
+      STORAGE_KEYS.PURCHASE_ORDERS,
+      SEED_PURCHASE_ORDERS
+    );
+    return loaded.map((po) => {
+      const backfilledItems = po.consolidatedItems.map((ci) => {
+        const normalizedItemType =
+          normalizeLegacyItemType(ci.itemType) ?? ci.itemType;
+        if (!ci.sourceBreakdown) {
+          return { ...ci, itemType: normalizedItemType };
+        }
+        return {
+          ...ci,
+          itemType: normalizedItemType,
+          sourceBreakdown: ci.sourceBreakdown.map((sb) => {
+            if (sb.awakNumber !== undefined) return sb;
+            const srcReq = requests.find((r) => r.id === sb.requestId);
+            const awak = srcReq ? getRequestAwakNumber(srcReq, users) : '';
+            return awak ? { ...sb, awakNumber: awak } : sb;
+          }),
+        };
+      });
+      const backfilledAwak =
+        po.awakNumber !== undefined
+          ? po.awakNumber
+          : resolveAwakNumbersForRequests(po.sourceRequestIds, requests, users);
+      const normalizedOrderType = po.orderType
+        ? normalizeLegacyItemType(po.orderType) ?? po.orderType
+        : po.orderType;
+      return {
+        ...po,
+        orderType: normalizedOrderType,
+        awakNumber: backfilledAwak,
+        consolidatedItems: backfilledItems,
+      };
+    });
+  });
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
-    loadFromStorage<AuditLogEntry[]>(STORAGE_KEYS.AUDIT_LOGS, SEED_AUDIT_LOGS)
+    loadFromStorage<AuditLogEntry[]>(STORAGE_KEYS.AUDIT_LOGS, SEED_AUDIT_LOGS).map(
+      (log) => ({
+        ...log,
+        oldData: migrateAuditDataPayload(log.oldData),
+        newData: migrateAuditDataPayload(log.newData),
+      })
+    )
   );
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
     const loaded = loadFromStorage<AppNotification[]>(STORAGE_KEYS.NOTIFICATIONS, SEED_NOTIFICATIONS);
@@ -229,10 +338,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // ignore
       }
     });
+    const hydratedSeedRequests = SEED_REQUESTS.map((r) => {
+      const toUser = SEED_USERS.find((u) => u.id === r.toId);
+      return {
+        ...r,
+        awakNumber: r.awakNumber !== undefined ? r.awakNumber : toUser?.awakNumber?.trim() || '',
+      };
+    });
+    const hydratedSeedPOs = SEED_PURCHASE_ORDERS.map((po) => ({
+      ...po,
+      awakNumber:
+        po.awakNumber !== undefined
+          ? po.awakNumber
+          : resolveAwakNumbersForRequests(po.sourceRequestIds, hydratedSeedRequests, SEED_USERS),
+    }));
     setUsers(SEED_USERS);
     setCatalogItems(SEED_CATALOG_ITEMS);
-    setRequests(SEED_REQUESTS);
-    setPurchaseOrders(SEED_PURCHASE_ORDERS);
+    setRequests(hydratedSeedRequests);
+    setPurchaseOrders(hydratedSeedPOs);
     setAuditLogs(SEED_AUDIT_LOGS);
     setNotifications(SEED_NOTIFICATIONS);
     setCurrentUser(null);
@@ -288,6 +411,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toId: actor.id,
         toName: actor.name,
         department: actor.department,
+        awakNumber: actor.awakNumber?.trim() || '',
         tsId: assignedTs.id,
         tsName: assignedTs.name,
         status: 'PENDING_TS_VERIFICATION',
@@ -811,7 +935,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (
       requestIds: string[],
       procurementMode: PurchaseOrder['procurementMode'] = 'GeM Portal',
-      remarks?: string
+      remarks?: string,
+      itemType?: ItemType
     ): PurchaseOrder => {
       const actor = currentUser || users.find((u) => u.role === 'PURCHASE')!;
       const maxPoNum = purchaseOrders.reduce((acc, po) => {
@@ -821,51 +946,110 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const newPoId = `PO-${maxPoNum + 1}`;
       const now = new Date().toISOString();
 
-      const consolidatedItems = consolidateRequestsForPO(requests, requestIds);
+      const eligibleRequestIds = itemType
+        ? requestIds.filter((id) => {
+            const req = requests.find((r) => r.id === id);
+            return req
+              ? getPendingPurchaseItemTypesForRequest(req, purchaseOrders).includes(
+                  itemType
+                )
+              : false;
+          })
+        : requestIds;
+
+      const requestsWithAwak = requests.map((r) => ({
+        ...r,
+        awakNumber: getRequestAwakNumber(r, users),
+      }));
+
+      const consolidatedItems = consolidateRequestsForPO(
+        requestsWithAwak,
+        eligibleRequestIds,
+        itemType
+      );
+
+      const resolvedOrderType: ItemType | undefined =
+        itemType ||
+        (consolidatedItems.length > 0 &&
+        consolidatedItems.every((i) => i.itemType === consolidatedItems[0].itemType)
+          ? consolidatedItems[0].itemType
+          : undefined);
+
+      const typeLabel =
+        resolvedOrderType === 'TENDER'
+          ? 'Tender'
+          : resolvedOrderType === 'NON_TENDER'
+          ? 'Non-Tender'
+          : 'Consolidated';
+
+      const resolvedAwak = resolveAwakNumbersForRequests(
+        eligibleRequestIds,
+        requestsWithAwak,
+        users
+      );
 
       const newPo: PurchaseOrder = {
         id: newPoId,
+        orderType: resolvedOrderType,
         status: 'AWAITING_AVAK_JAVAK',
+        awakNumber: resolvedAwak,
+        jawakNumber: '',
         avakJavakNumber: '',
         procurementMode,
         letterPrintedAt: now,
         createdAt: now,
         updatedAt: now,
         createdBy: actor.name,
-        sourceRequestIds: requestIds,
+        sourceRequestIds: eligibleRequestIds,
         consolidatedItems,
         challans: [],
         remarks:
           remarks?.trim() ||
-          'Official Hindi/English forwarding letter printed; awaiting dispatch section Avak/Javak number.',
+          `Official ${typeLabel} Hindi/English forwarding letter printed; awaiting dispatch section Jawak number.`,
       };
 
-      setPurchaseOrders((prev) => [newPo, ...prev]);
+      const nextPurchaseOrders = [newPo, ...purchaseOrders];
+      setPurchaseOrders(nextPurchaseOrders);
 
-      // Update source requests to PRINTED_AWAITING_AVAK_JAVAK
+      // Update source requests only to PRINTED_AWAITING_AVAK_JAVAK once all item types in the request are batched
       setRequests((prev) =>
-        prev.map((r) =>
-          requestIds.includes(r.id)
-            ? {
-                ...r,
-                status: 'PRINTED_AWAITING_AVAK_JAVAK',
-                linkedPoId: newPoId,
-                updatedAt: now,
-                remarksHistory: [
-                  ...r.remarksHistory,
-                  {
-                    id: `rem-${r.id}-${r.remarksHistory.length + 1}`,
-                    actorId: actor.id,
-                    actorName: actor.name,
-                    actorRole: actor.role,
-                    action: 'PRINTED_FORWARDING_LETTER',
-                    remark: `Batched into ${newPoId} and printed official forwarding letter for offline Avak/Javak registration.`,
-                    timestamp: now,
-                  },
-                ],
-              }
-            : r
-        )
+        prev.map((r) => {
+          if (!eligibleRequestIds.includes(r.id)) {
+            return r;
+          }
+          const remainingPending = getPendingPurchaseItemTypesForRequest(
+            r,
+            nextPurchaseOrders
+          );
+          const nextStatus =
+            remainingPending.length === 0 && r.status === 'APPROVED_FOR_PURCHASE'
+              ? 'PRINTED_AWAITING_AVAK_JAVAK'
+              : r.status;
+          const nextLinkedPoId = r.linkedPoId
+            ? r.linkedPoId.includes(newPoId)
+              ? r.linkedPoId
+              : `${r.linkedPoId}, ${newPoId}`
+            : newPoId;
+
+          return {
+            ...r,
+            status: nextStatus,
+            linkedPoId: nextLinkedPoId,
+            updatedAt: now,
+            remarksHistory: [
+              ...r.remarksHistory,
+              {
+                id: `rem-${r.id}-${r.remarksHistory.length + 1}`,
+                actorId: actor.id,
+                actorName: actor.name,
+                actorRole: actor.role,
+                action: 'PRINTED_FORWARDING_LETTER',
+                remark: `Batched ${typeLabel} items into ${newPoId} and printed official forwarding letter for offline Avak/Javak registration.`,
+                timestamp: now,
+              },
+            ],
+          };
+        })
       );
 
       recordAuditLog({
@@ -875,13 +1059,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         actorId: actor.id,
         actorName: actor.name,
         actorRole: actor.role,
-        summary: `Purchase Officer ${actor.name} consolidated [${requestIds.join(', ')}] into ${newPoId} and printed forwarding letter`,
+        summary: `Purchase Officer ${actor.name} consolidated ${typeLabel} items from [${eligibleRequestIds.join(
+          ', '
+        )}] into ${newPoId} and printed forwarding letter`,
         oldData: {
-          sourceRequestIds: requestIds,
+          sourceRequestIds: eligibleRequestIds,
           previousStatus: 'APPROVED_FOR_PURCHASE',
         },
         newData: {
           poId: newPoId,
+          orderType: resolvedOrderType || null,
           status: 'AWAITING_AVAK_JAVAK',
           procurementMode,
           consolidatedItems: consolidatedItems.map((i) => ({
@@ -900,7 +1087,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const recordAvakJavakAndGenerateOrder = useCallback(
     (
       poId: string,
-      avakJavakNumber: string,
+      jawakNumberInput: string,
       procurementMode: PurchaseOrder['procurementMode'],
       tenderRef?: string,
       vendorName?: string
@@ -910,10 +1097,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!existingPo) return;
 
       const now = new Date().toISOString();
+      const trimmedJawak = jawakNumberInput.trim();
+      const resolvedAwak =
+        existingPo.awakNumber?.trim() ||
+        resolveAwakNumbersForRequests(
+          existingPo.sourceRequestIds,
+          requests,
+          users
+        ) ||
+        '';
       const updatedPo: PurchaseOrder = {
         ...existingPo,
         status: 'PURCHASE_IN_PROGRESS',
-        avakJavakNumber: avakJavakNumber.trim(),
+        awakNumber: resolvedAwak,
+        jawakNumber: trimmedJawak,
+        avakJavakNumber: trimmedJawak,
         avakDate: now.slice(0, 10),
         procurementMode,
         tenderRef: tenderRef?.trim() || existingPo.tenderRef,
@@ -921,31 +1119,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updatedAt: now,
       };
 
-      setPurchaseOrders((prev) => prev.map((p) => (p.id === poId ? updatedPo : p)));
+      const nextPurchaseOrders = purchaseOrders.map((p) =>
+        p.id === poId ? updatedPo : p
+      );
+      setPurchaseOrders(nextPurchaseOrders);
 
       setRequests((prev) =>
-        prev.map((r) =>
-          existingPo.sourceRequestIds.includes(r.id)
-            ? {
-                ...r,
-                status: 'PURCHASE_IN_PROGRESS',
-                avakJavakNo: avakJavakNumber.trim(),
-                updatedAt: now,
-                remarksHistory: [
-                  ...r.remarksHistory,
-                  {
-                    id: `rem-${r.id}-${r.remarksHistory.length + 1}`,
-                    actorId: actor.id,
-                    actorName: actor.name,
-                    actorRole: actor.role,
-                    action: 'ORDER_GENERATED_WITH_AVAK_JAVAK',
-                    remark: `Purchase Order ${poId} dispatched with Avak/Javak No. ${avakJavakNumber.trim()} via ${procurementMode}.`,
-                    timestamp: now,
-                  },
-                ],
-              }
-            : r
-        )
+        prev.map((r) => {
+          if (!existingPo.sourceRequestIds.includes(r.id)) {
+            return r;
+          }
+          const remainingPending = getPendingPurchaseItemTypesForRequest(
+            r,
+            nextPurchaseOrders
+          );
+          const canAdvanceToInProgress =
+            remainingPending.length === 0 &&
+            (r.status === 'PRINTED_AWAITING_AVAK_JAVAK' ||
+              r.status === 'APPROVED_FOR_PURCHASE');
+          const nextAvakNo = r.avakJavakNo
+            ? r.avakJavakNo.includes(trimmedJawak)
+              ? r.avakJavakNo
+              : `${r.avakJavakNo}, ${trimmedJawak}`
+            : trimmedJawak;
+
+          return {
+            ...r,
+            status: canAdvanceToInProgress ? 'PURCHASE_IN_PROGRESS' : r.status,
+            avakJavakNo: nextAvakNo,
+            updatedAt: now,
+            remarksHistory: [
+              ...r.remarksHistory,
+              {
+                id: `rem-${r.id}-${r.remarksHistory.length + 1}`,
+                actorId: actor.id,
+                actorName: actor.name,
+                actorRole: actor.role,
+                action: 'ORDER_GENERATED_WITH_AVAK_JAVAK',
+                remark: `Purchase Order ${poId} dispatched with Jawak No. ${trimmedJawak}${
+                  resolvedAwak ? ` (Awak: ${resolvedAwak})` : ''
+                } via ${procurementMode}.`,
+                timestamp: now,
+              },
+            ],
+          };
+        })
       );
 
       const storeMgr = users.find((u) => u.role === 'STORE_MANAGER');
@@ -953,7 +1171,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pushNotification({
           userId: storeMgr.id,
           title: `Purchase Order Dispatched — ${poId}`,
-          message: `PO ${poId} (Avak/Javak: ${avakJavakNumber.trim()}, Mode: ${procurementMode}) is now in progress and awaiting vendor challan delivery at Central Store.`,
+          message: `PO ${poId} (Jawak: ${trimmedJawak}${
+            resolvedAwak ? `, Awak: ${resolvedAwak}` : ''
+          }, Mode: ${procurementMode}) is now in progress and awaiting vendor challan delivery at Central Store.`,
           relatedPoId: poId,
           type: 'PO_DISPATCHED',
         });
@@ -966,20 +1186,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         actorId: actor.id,
         actorName: actor.name,
         actorRole: actor.role,
-        summary: `Purchase Officer ${actor.name} entered Avak/Javak No. ${avakJavakNumber.trim()} and generated order ${poId}`,
+        summary: `Purchase Officer ${actor.name} entered Jawak No. ${trimmedJawak} and generated order ${poId}`,
         oldData: {
           status: existingPo.status,
-          avakJavakNumber: existingPo.avakJavakNumber,
+          awakNumber: existingPo.awakNumber || null,
+          jawakNumber: existingPo.jawakNumber || existingPo.avakJavakNumber,
         },
         newData: {
           status: 'PURCHASE_IN_PROGRESS',
-          avakJavakNumber: avakJavakNumber.trim(),
+          awakNumber: resolvedAwak || null,
+          jawakNumber: trimmedJawak,
           procurementMode,
           tenderRef: tenderRef?.trim(),
         },
       });
     },
-    [currentUser, users, purchaseOrders, recordAuditLog, pushNotification]
+    [currentUser, users, purchaseOrders, requests, recordAuditLog, pushNotification]
   );
 
   // Store Manager Operations
@@ -1011,18 +1233,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             success: false,
             message: `Invalid issue quantity (${qtyToIssue}) for ${item.itemName}. Must be between 0 and ${remainingNeeded}.`,
           };
-        }
-
-        if (item.catalogItemId && qtyToIssue > 0) {
-          const cat = catalogItems.find((c) => c.id === item.catalogItemId);
-          if (!cat || cat.currentStock < qtyToIssue) {
-            return {
-              success: false,
-              message: `Insufficient stock for ${item.itemName} (Available: ${
-                cat?.currentStock ?? 0
-              }, Attempting to issue: ${qtyToIssue}).`,
-            };
-          }
         }
 
         qtyMap[item.id] = qtyToIssue;
@@ -1070,7 +1280,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const allFulfilled = updatedItems.every(
         (i) => (i.receivedQty ?? 0) >= i.requestedQty
       );
-      const nextStatus = allFulfilled ? 'ITEM_RECEIVED_AT_STORE' : 'PARTIALLY_FULFILLED';
+      const nextStatus = allFulfilled ? 'ITEM_RECEIVED_AT_STORE' : req.status;
 
       const updatedReq: MaterialRequest = {
         ...req,
@@ -1167,7 +1377,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const fifoResult = computeFIFOAllocation(
         requests,
         po.sourceRequestIds,
-        validItems
+        validItems,
+        getPurchaseOrderItemType(po)
       );
 
       // Update PO consolidated items receivedQty and status
@@ -1226,10 +1437,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               actorId: actor.id,
               actorName: actor.name,
               actorRole: actor.role,
-              action:
-                r.status === 'ITEM_RECEIVED_AT_STORE'
-                  ? 'CHALLAN_FIFO_ALLOCATED'
-                  : 'CHALLAN_FIFO_PARTIAL',
+              action: 'CHALLAN_FIFO_ALLOCATED',
               remark: `FIFO allocated (${allocText}) from ${poId} via Challan ${challanNumber.trim()}. Status: ${r.status}.`,
               timestamp: now,
             },
@@ -1239,8 +1447,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       setRequests(finalRequests);
 
-      // Increment catalogItem.currentStock by Actual Received Now for TRADE items
-      // (NON_TRADE ad-hoc items are not in catalogItems so they are automatically excluded)
+      // Increment catalogItem.currentStock by Actual Received Now for TENDER items
+      // (NON_TENDER ad-hoc items are not in catalogItems so they are automatically excluded)
       setCatalogItems((prev) =>
         prev.map((cat) => {
           const inc = validItems.find(
@@ -1268,7 +1476,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             title:
               targetReq.status === 'ITEM_RECEIVED_AT_STORE'
                 ? `Material Ready for Pickup — ${targetReq.id}`
-                : `Partial Challan Allocation — ${targetReq.id}`,
+                : `Challan Allocation Update — ${targetReq.id}`,
             message: `Your order for ${targetReq.id} has been received at Store (Challan ${challanNumber.trim()}). Kindly collect your order from store.`,
             relatedRequestId: targetReq.id,
             relatedPoId: poId,
@@ -1371,6 +1579,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       }
 
+      if (payload.role === 'TO' && payload.awakNumber?.trim()) {
+        const duplicateAwak = findDuplicateAwakHolder(users, payload.awakNumber);
+        if (duplicateAwak) {
+          return {
+            success: false,
+            error: `Awak (Inward) Number "${payload.awakNumber.trim()}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
+          };
+        }
+      }
+
       const newId = `u-${payload.role.toLowerCase()}-${Date.now().toString(36)}`;
       const assignedTsId =
         payload.role === 'TO' ? payload.assignedTsId : undefined;
@@ -1385,6 +1603,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         department,
         designation: payload.designation?.trim() || undefined,
         assignedTsId,
+        awakNumber: payload.role === 'TO' ? payload.awakNumber?.trim() || '' : undefined,
         phone: payload.phone?.trim() || undefined,
       };
 
@@ -1453,6 +1672,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         payload.role === 'TO' ? payload.assignedTsId : undefined;
       const department =
         (payload.department || '').trim() || existingUser.department || 'Electrician';
+      const nextAwakNumber =
+        payload.role === 'TO'
+          ? payload.awakNumber !== undefined
+            ? payload.awakNumber.trim()
+            : existingUser.awakNumber
+          : undefined;
+
+      if (payload.role === 'TO' && nextAwakNumber?.trim()) {
+        const duplicateAwak = findDuplicateAwakHolder(users, nextAwakNumber, userId);
+        if (duplicateAwak) {
+          return {
+            success: false,
+            error: `Awak (Inward) Number "${nextAwakNumber.trim()}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
+          };
+        }
+      }
 
       const updatedUser: User = {
         ...existingUser,
@@ -1463,6 +1698,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         department,
         designation: payload.designation?.trim() || undefined,
         assignedTsId,
+        awakNumber: nextAwakNumber,
         phone: payload.phone?.trim() || undefined,
       };
 
@@ -1546,6 +1782,68 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [currentUser, users, recordAuditLog]
   );
 
+  const updateToAwakNumber = useCallback(
+    (toUserId: string, awakNumber: string) => {
+      const actor = currentUser || users.find((u) => u.role === 'ADMIN')!;
+      const toUser = users.find((u) => u.id === toUserId && u.role === 'TO');
+      if (!toUser) {
+        return { success: false, error: 'Training Officer not found.' };
+      }
+
+      const trimmedAwak = awakNumber.trim();
+      if (!trimmedAwak) {
+        return { success: false, error: 'Awak number cannot be empty.' };
+      }
+
+      const duplicateAwak = findDuplicateAwakHolder(users, trimmedAwak, toUserId);
+      if (duplicateAwak) {
+        return {
+          success: false,
+          error: `Awak (Inward) Number "${trimmedAwak}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
+        };
+      }
+
+      const oldAwak = toUser.awakNumber || '';
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === toUserId ? { ...u, awakNumber: trimmedAwak } : u
+        )
+      );
+
+      if (currentUser?.id === toUserId) {
+        setCurrentUser((prev) =>
+          prev ? { ...prev, awakNumber: trimmedAwak } : null
+        );
+      }
+
+      recordAuditLog({
+        actionType: 'ADMIN_CONFIG_CHANGE',
+        entityType: 'USER_MAPPING',
+        entityId: toUserId,
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        summary: `Updated Awak (Inward) Number for TO ${toUser.name} (${toUser.department}): ${
+          oldAwak || 'None'
+        } -> ${trimmedAwak}`,
+        oldData: {
+          toId: toUserId,
+          toName: toUser.name,
+          awakNumber: oldAwak || null,
+        },
+        newData: {
+          toId: toUserId,
+          toName: toUser.name,
+          awakNumber: trimmedAwak,
+        },
+      });
+
+      return { success: true };
+    },
+    [currentUser, users, recordAuditLog]
+  );
+
   return (
     <StoreContext.Provider
       value={{
@@ -1580,6 +1878,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createUser,
         updateUser,
         updateToTsMapping,
+        updateToAwakNumber,
         recordAuditLog,
       }}
     >

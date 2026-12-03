@@ -13,10 +13,15 @@ import {
   generateFifteenDayCycles,
   isDateInFifteenDayCycle,
   consolidateItemsForPreviewLetter,
-  calculateTradeTableTotals,
+  calculateTenderTableTotals,
+  getPreviewLetterItemsForPurchaseOrder,
+  getPurchaseOrderItemType,
+  getPendingPurchaseItemTypesForRequest,
+  consolidatePendingItemsForPreviewLetter,
+  normalizeLegacyItemType,
 } from './storeLogic';
 import { generatePrintDocumentHtml } from './printUtility';
-import { UserRole } from '../types';
+import { PurchaseOrder, UserRole } from '../types';
 import { SEED_USERS, SEED_REQUESTS, SEED_PURCHASE_ORDERS } from '../data/seedData';
 
 test('Store / Inventory Sidebar Rule strictly allows only STORE_MANAGER, PRINCIPAL, and ADMIN', () => {
@@ -47,26 +52,37 @@ test('DataTable integer-only page input validation accepts valid digits and reje
   assert.equal(parsePageInput('', 5), null);
 });
 
-test('consolidateRequestsForPO combines REQ-1002 and REQ-1007 accurately into Trade & Non-Trade items', () => {
+test('consolidateRequestsForPO combines REQ-1002 and REQ-1007 accurately into Tender & Non-Tender items', () => {
   const consolidated = consolidateRequestsForPO(SEED_REQUESTS, ['REQ-1002', 'REQ-1007']);
   assert.equal(consolidated.length, 3);
 
   const exhaustFan = consolidated.find((i) => i.catalogItemId === 'ELC-104');
   assert.ok(exhaustFan);
   assert.equal(exhaustFan.orderedQty, 6); // 4 from REQ-1002 + 2 from REQ-1007
-  assert.equal(exhaustFan.itemType, 'TRADE');
+  assert.equal(exhaustFan.itemType, 'TENDER');
   assert.equal(exhaustFan.specifications, '450mm sweep heavy duty 1400 RPM metal blade exhaust fan');
 
-  const nonTradeTea = consolidated.find((i) => i.itemType === 'NON_TRADE');
-  assert.ok(nonTradeTea);
-  assert.equal(nonTradeTea.orderedQty, 25);
+  const nonTenderTea = consolidated.find((i) => i.itemType === 'NON_TENDER');
+  assert.ok(nonTenderTea);
+  assert.equal(nonTenderTea.orderedQty, 25);
 
   const markers = consolidated.find((i) => i.catalogItemId === 'GEN-401');
   assert.ok(markers);
   assert.equal(markers.orderedQty, 5);
 });
 
-test('computeFIFOAllocation allocates remaining 3 units of LED Tube Light 20W to REQ-1008 and marks it ITEM_RECEIVED_AT_STORE', () => {
+test('computeFIFOAllocation keeps prior status until full requested quantity is met, then marks ITEM_RECEIVED_AT_STORE', () => {
+  // Partial quantity (1 of 3 remaining) must keep REQ-1008 in its pre-receipt status
+  const partialResult = computeFIFOAllocation(
+    SEED_REQUESTS,
+    ['REQ-1001', 'REQ-1008'],
+    [{ itemName: 'LED Tube Light 20W', qty: 1 }]
+  );
+  const partialReq1008 = partialResult.updatedRequests.find((r) => r.id === 'REQ-1008');
+  assert.ok(partialReq1008);
+  assert.equal(partialReq1008.status, 'PURCHASE_IN_PROGRESS');
+
+  // Full remaining quantity (3 units) fulfills REQ-1008 and marks it ITEM_RECEIVED_AT_STORE
   const result = computeFIFOAllocation(
     SEED_REQUESTS,
     ['REQ-1001', 'REQ-1008'],
@@ -95,21 +111,27 @@ test('detectPendingPipelineForCatalogItem detects 3 pending units of ELC-101 in 
   assert.equal(alerts[0].latestChallanNumber, 'CH-401');
 });
 
-test('Requisition items summary counts TRADE and NON-TRADE items correctly', () => {
+test('Requisition items summary counts TENDER and NON-TENDER items (and migrates legacy TRADE / NON-TRADE) correctly', () => {
   const mockItems = [
+    { itemType: 'TENDER' },
+    { itemType: 'TENDER' },
     { itemType: 'TRADE' },
-    { itemType: 'TRADE' },
-    { itemType: 'TRADE' },
+    { itemType: 'NON_TENDER' },
+    { itemType: 'NON-TENDER' },
     { itemType: 'NON_TRADE' },
     { itemType: 'NON-TRADE' },
   ];
-  const tradeCount = mockItems.filter((i) => i.itemType === 'TRADE').length;
-  const nonTradeCount = mockItems.filter(
-    (i) => i.itemType === 'NON-TRADE' || i.itemType === 'NON_TRADE'
+  const tenderCount = mockItems.filter(
+    (i) => normalizeLegacyItemType(i.itemType) === 'TENDER'
+  ).length;
+  const nonTenderCount = mockItems.filter(
+    (i) => normalizeLegacyItemType(i.itemType) === 'NON_TENDER'
   ).length;
 
-  assert.equal(tradeCount, 3);
-  assert.equal(nonTradeCount, 2);
+  assert.equal(tenderCount, 3);
+  assert.equal(nonTenderCount, 4);
+  assert.equal(normalizeLegacyItemType(''), undefined);
+  assert.equal(normalizeLegacyItemType('UNKNOWN'), undefined);
 });
 
 test('Training Superintendent isolation: all 4 TSs exist and requests are strictly scoped by tsId without cross-access', () => {
@@ -353,10 +375,12 @@ test('Bilingual i18n Translation Dictionary completeness & authenticity', async 
   assert.ok(TRANSLATIONS['action.reset']?.hi.length > 0);
   assert.ok(TRANSLATIONS['table.empty']?.hi.length > 0);
 
-  // 6. Trades / Categories
+  // 6. Trades / Categories & Item Type labels
   assert.equal(TRANSLATIONS['trade.Electrician']?.hi, 'इलेक्ट्रीशियन');
   assert.equal(TRANSLATIONS['trade.Electrition']?.hi, 'इलेक्ट्रीशियन');
   assert.equal(TRANSLATIONS['trade.Fitter']?.hi, 'फ़िटर');
+  assert.equal(TRANSLATIONS['itemType.TENDER']?.hi, 'निविदा सामग्री');
+  assert.equal(TRANSLATIONS['itemType.NON_TENDER']?.hi, 'विशेष / गैर-निविदा सामग्री');
 
   // 7. TO Dashboard KPIs and Header
   assert.equal(TRANSLATIONS['to.kpi.totalIndents']?.hi, 'कुल मांग पत्र दर्ज');
@@ -435,53 +459,130 @@ test('15-day billing cycle helpers classify 2nd-16th and 17th-1st windows accura
   assert.ok(cycles.some((c) => c.key === '2026-11-17_2026-12-01'));
 });
 
-test('consolidateItemsForPreviewLetter groups identical Item Name + Technical Specifications (case-insensitive, trimmed)', () => {
-  const mockReqs = Array.from({ length: 10 }, (_, idx) => ({
-    ...SEED_REQUESTS[0],
-    id: `REQ-BULB-${idx + 1}`,
-    items: [
-      {
-        id: `ri-b-${idx + 1}`,
-        catalogItemId: 'ELC-BULB',
-        itemName: idx % 2 === 0 ? 'Bulb' : '  bulb ',
-        itemType: 'TRADE' as const,
-        category: 'Electrician',
-        unit: 'Nos',
-        requestedQty: 1,
-        allocatedQty: 0,
-        specifications: idx % 2 === 0 ? '5w' : ' 5W ',
-      },
-      {
-        id: `ri-nt-${idx + 1}`,
-        catalogItemId: null,
-        itemName: 'Marker Pen',
-        itemType: 'NON_TRADE' as const,
-        category: 'General',
-        unit: 'Nos',
-        requestedQty: 2,
-        allocatedQty: 0,
-        specifications: 'Black Ink',
-      },
-    ],
-  }));
+test('consolidateItemsForPreviewLetter & consolidateRequestsForPO accumulate TENDER regardless of specs and accumulate NON_TENDER only on exact Item Name + Technical Specifications match', () => {
+  const mockReqs = [
+    {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-T-1',
+      items: [
+        {
+          id: 'ri-t1-1',
+          catalogItemId: 'ELC-101',
+          itemName: 'LED Tube Light 20W',
+          itemType: 'TENDER' as const,
+          category: 'Electrician',
+          unit: 'Nos',
+          requestedQty: 10,
+          allocatedQty: 0,
+          specifications: 'sdfghjkjhgv',
+        },
+        {
+          id: 'ri-t1-2',
+          catalogItemId: null,
+          itemName: 'pen',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 5,
+          allocatedQty: 0,
+          specifications: 'black',
+        },
+      ],
+    },
+    {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-T-2',
+      items: [
+        {
+          id: 'ri-t2-1',
+          catalogItemId: 'ELC-101',
+          itemName: 'LED Tube Light 20W',
+          itemType: 'TENDER' as const,
+          category: 'Electrician',
+          unit: 'Nos',
+          requestedQty: 10,
+          allocatedQty: 0,
+          specifications: 'fyuiuh',
+        },
+        {
+          id: 'ri-t2-2',
+          catalogItemId: null,
+          itemName: 'pen',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 5,
+          allocatedQty: 0,
+          specifications: 'black',
+        },
+        {
+          id: 'ri-t2-3',
+          catalogItemId: null,
+          itemName: 'pen',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 5,
+          allocatedQty: 0,
+          specifications: 'ghjkjhgvhj',
+        },
+        {
+          id: 'ri-t2-4',
+          catalogItemId: null,
+          itemName: 'Pen',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 2,
+          allocatedQty: 0,
+          specifications: 'black',
+        },
+      ],
+    },
+  ];
 
-  const consolidated = consolidateItemsForPreviewLetter(
+  const previewTender = consolidateItemsForPreviewLetter(
     mockReqs,
-    mockReqs.map((r) => r.id)
+    ['REQ-T-1', 'REQ-T-2'],
+    'TENDER'
   );
+  assert.equal(previewTender.length, 1);
+  assert.equal(previewTender[0].itemName, 'LED Tube Light 20W');
+  assert.equal(previewTender[0].orderedQty, 20);
 
-  assert.equal(consolidated.length, 2);
-  const bulb = consolidated.find((i) => i.itemType === 'TRADE');
-  assert.ok(bulb);
-  assert.equal(bulb.orderedQty, 10);
+  const previewNonTender = consolidateItemsForPreviewLetter(
+    mockReqs,
+    ['REQ-T-1', 'REQ-T-2'],
+    'NON_TENDER'
+  );
+  assert.equal(previewNonTender.length, 3);
+  const blackPen = previewNonTender.find(
+    (i) => i.itemName === 'pen' && i.specifications === 'black'
+  );
+  assert.ok(blackPen);
+  assert.equal(blackPen.orderedQty, 10);
 
-  const marker = consolidated.find((i) => i.itemType === 'NON_TRADE');
-  assert.ok(marker);
-  assert.equal(marker.orderedQty, 20);
+  const otherSpecPen = previewNonTender.find(
+    (i) => i.itemName === 'pen' && i.specifications === 'ghjkjhgvhj'
+  );
+  assert.ok(otherSpecPen);
+  assert.equal(otherSpecPen.orderedQty, 5);
+
+  const capitalPen = previewNonTender.find((i) => i.itemName === 'Pen');
+  assert.ok(capitalPen);
+  assert.equal(capitalPen.orderedQty, 2);
+
+  // PO consolidation matches preview grouping 1-to-1
+  const poNonTender = consolidateRequestsForPO(
+    mockReqs,
+    ['REQ-T-1', 'REQ-T-2'],
+    'NON_TENDER'
+  );
+  assert.equal(poNonTender.length, 3);
 });
 
-test('calculateTradeTableTotals computes line totals (qty * rate) and grand total accurately', () => {
-  const result = calculateTradeTableTotals([
+test('calculateTenderTableTotals computes line totals (qty * rate) and grand total accurately', () => {
+  const result = calculateTenderTableTotals([
     { orderedQty: 2, ratePerUnit: 5 },   // 10
     { orderedQty: 4, ratePerUnit: 5 },   // 20
     { orderedQty: 3, ratePerUnit: 10 },  // 30
@@ -492,5 +593,278 @@ test('calculateTradeTableTotals computes line totals (qty * rate) and grand tota
   assert.equal(result.grandTotal, 110);
 });
 
+test('getPreviewLetterItemsForPurchaseOrder accumulates matching TENDER items from source requests and falls back to consolidatedItems', () => {
+  const po2001 = SEED_PURCHASE_ORDERS.find((p) => p.id === 'PO-2001');
+  assert.ok(po2001);
+
+  // Source requests REQ-1001 (3) and REQ-1008 (5) share ELC-101 and accumulate to 8 Nos
+  const fromRequests = getPreviewLetterItemsForPurchaseOrder(po2001, SEED_REQUESTS);
+  assert.equal(fromRequests.length, 1);
+  assert.equal(fromRequests[0].itemName, 'LED Tube Light 20W');
+  assert.equal(fromRequests[0].orderedQty, 8);
+  assert.equal(fromRequests[0].ratePerUnit, 250);
+
+  // Fallback when source requests are not present in requests array
+  const fallbackItems = getPreviewLetterItemsForPurchaseOrder(po2001, []);
+  assert.equal(fallbackItems.length, 1);
+  assert.equal(fallbackItems[0].itemName, 'LED Tube Light 20W');
+  assert.equal(fallbackItems[0].orderedQty, 8);
+  assert.equal(fallbackItems[0].ratePerUnit, 250);
+});
+
+test('Tender and Non-Tender order separation tracks pending item types and scopes PO consolidation/preview/FIFO cleanly', () => {
+  const req1002 = SEED_REQUESTS.find((r) => r.id === 'REQ-1002')!;
+  const req1007 = SEED_REQUESTS.find((r) => r.id === 'REQ-1007')!;
+  assert.ok(req1002 && req1007);
+
+  // Initially REQ-1002 (mixed) has both TENDER and NON_TENDER pending; REQ-1007 has only TENDER
+  assert.deepEqual(
+    getPendingPurchaseItemTypesForRequest(req1002, SEED_PURCHASE_ORDERS),
+    ['TENDER', 'NON_TENDER']
+  );
+  assert.deepEqual(
+    getPendingPurchaseItemTypesForRequest(req1007, SEED_PURCHASE_ORDERS),
+    ['TENDER']
+  );
+
+  // Consolidate strictly TENDER items for [REQ-1002, REQ-1007]
+  const tenderPoItems = consolidateRequestsForPO(
+    SEED_REQUESTS,
+    ['REQ-1002', 'REQ-1007'],
+    'TENDER'
+  );
+  assert.equal(tenderPoItems.length, 2);
+  assert.ok(tenderPoItems.every((i) => i.itemType === 'TENDER'));
+
+  const tenderPo: PurchaseOrder = {
+    id: 'PO-2099',
+    orderType: 'TENDER',
+    status: 'PURCHASE_IN_PROGRESS',
+    avakJavakNumber: 'ITI/REWA/PUR/2026/999',
+    procurementMode: 'GeM Portal',
+    createdAt: '2026-12-02T10:00:00Z',
+    updatedAt: '2026-12-02T10:00:00Z',
+    createdBy: 'Vikram Singh',
+    sourceRequestIds: ['REQ-1002', 'REQ-1007'],
+    consolidatedItems: tenderPoItems,
+    challans: [],
+  };
+  assert.equal(getPurchaseOrderItemType(tenderPo), 'TENDER');
+
+  // After Tender PO is created, REQ-1007 has no pending types while REQ-1002 still has NON_TENDER pending
+  const updatedOrders = [tenderPo, ...SEED_PURCHASE_ORDERS];
+  assert.deepEqual(
+    getPendingPurchaseItemTypesForRequest(req1007, updatedOrders),
+    []
+  );
+  assert.deepEqual(
+    getPendingPurchaseItemTypesForRequest(req1002, updatedOrders),
+    ['NON_TENDER']
+  );
+
+  // Previewing REQ-1002 for the next batch excludes its already-ordered TENDER item
+  const remainingPreview = consolidatePendingItemsForPreviewLetter(
+    SEED_REQUESTS,
+    ['REQ-1002', 'REQ-1007'],
+    updatedOrders
+  );
+  assert.equal(remainingPreview.length, 1);
+  assert.equal(remainingPreview[0].itemType, 'NON_TENDER');
+  assert.equal(remainingPreview[0].itemName, 'Tea & Biscuits for Kaushal Mela Practical Exam');
+
+  // Re-printing tenderPo only includes TENDER items from REQ-1002 & REQ-1007 (never REQ-1002's NON_TENDER item)
+  const tenderLetterItems = getPreviewLetterItemsForPurchaseOrder(tenderPo, SEED_REQUESTS);
+  assert.ok(tenderLetterItems.length > 0);
+  assert.ok(tenderLetterItems.every((i) => i.itemType === 'TENDER'));
+
+  // FIFO receipt for tenderPo marks REQ-1007 ITEM_RECEIVED_AT_STORE, while REQ-1002 keeps its prior status until NON_TENDER arrives
+  const originalReq1002 = SEED_REQUESTS.find((r) => r.id === 'REQ-1002')!;
+  const tenderFifo = computeFIFOAllocation(
+    SEED_REQUESTS,
+    tenderPo.sourceRequestIds,
+    [
+      { itemName: 'Industrial Exhaust Fan 18"', qty: 6 },
+      { itemName: 'Whiteboard Marker Set', qty: 5 },
+    ],
+    'TENDER'
+  );
+  const afterTender1007 = tenderFifo.updatedRequests.find((r) => r.id === 'REQ-1007')!;
+  const afterTender1002 = tenderFifo.updatedRequests.find((r) => r.id === 'REQ-1002')!;
+  assert.equal(afterTender1007.status, 'ITEM_RECEIVED_AT_STORE');
+  assert.equal(afterTender1002.status, originalReq1002.status);
+
+  // Now fulfilling REQ-1002's NON_TENDER PO transitions REQ-1002 to ITEM_RECEIVED_AT_STORE
+  const nonTenderFifo = computeFIFOAllocation(
+    tenderFifo.updatedRequests,
+    ['REQ-1002'],
+    [{ itemName: 'Tea & Biscuits for Kaushal Mela Practical Exam', qty: 25 }],
+    'NON_TENDER'
+  );
+  const afterBoth1002 = nonTenderFifo.updatedRequests.find((r) => r.id === 'REQ-1002')!;
+  assert.equal(afterBoth1002.status, 'ITEM_RECEIVED_AT_STORE');
+});
 
 
+
+
+
+import { test as awakTest } from 'node:test';
+import awakAssert from 'node:assert/strict';
+import {
+  findDuplicateAwakHolder,
+  getRequestAwakNumber,
+  resolveAwakNumbersForRequests,
+  getConsolidatedItemAwakNumbers,
+  getPurchaseOrderAwakNumber,
+  getPurchaseOrderJawakNumber,
+} from './storeLogic';
+
+awakTest(
+  'Awak & Jawak helpers preserve creation-time snapshots when Admin updates TO Awak mapping and enforce uniqueness',
+  () => {
+    const toUsers = SEED_USERS.filter((u) => u.role === 'TO');
+    awakAssert.ok(toUsers.length >= 2, 'Expected at least two TO seed users');
+
+    const to1 = { ...toUsers[0], awakNumber: 'ITI/REWA/AVK/101' };
+    const to2 = { ...toUsers[1], awakNumber: 'ITI/REWA/AVK/102' };
+    const usersSnapshot = SEED_USERS.map((u) =>
+      u.id === to1.id ? to1 : u.id === to2.id ? to2 : u
+    );
+
+    const req1 = {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-AWK-1',
+      toId: to1.id,
+      awakNumber: to1.awakNumber,
+    };
+    const req2 = {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-AWK-2',
+      toId: to2.id,
+      awakNumber: to2.awakNumber,
+    };
+    const req1Dup = {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-AWK-3',
+      toId: to1.id,
+      awakNumber: to1.awakNumber,
+    };
+
+    const resolved = resolveAwakNumbersForRequests(
+      [req1.id, req2.id, req1Dup.id],
+      [req1, req2, req1Dup],
+      usersSnapshot
+    );
+    awakAssert.equal(resolved, 'ITI/REWA/AVK/101, ITI/REWA/AVK/102');
+
+    // Existing POs (both awaiting dispatch and already dispatched) and existing requests
+    // MUST preserve their original Awak snapshot even after Admin updates the TO mapping
+    const awaitingPo = {
+      ...SEED_PURCHASE_ORDERS[0],
+      id: 'PO-TEST-AWAITING',
+      status: 'AWAITING_AVAK_JAVAK' as const,
+      sourceRequestIds: [req1.id],
+      awakNumber: 'ITI/REWA/AVK/101',
+      jawakNumber: undefined,
+      avakJavakNumber: '',
+    };
+
+    const updatedUsers = usersSnapshot.map((u) =>
+      u.id === to1.id ? { ...u, awakNumber: 'ITI/REWA/AVK/101-REV' } : u
+    );
+    awakAssert.equal(
+      getRequestAwakNumber(req1, updatedUsers),
+      'ITI/REWA/AVK/101'
+    );
+    awakAssert.equal(
+      getPurchaseOrderAwakNumber(awaitingPo, [req1], updatedUsers),
+      'ITI/REWA/AVK/101'
+    );
+    awakAssert.equal(getPurchaseOrderJawakNumber(awaitingPo), '');
+
+    // A brand-new request submitted after the Admin update uses the new Awak number
+    const newReqAfterAdminEdit = {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-AWK-NEW',
+      toId: to1.id,
+      awakNumber: 'ITI/REWA/AVK/101-REV',
+    };
+    awakAssert.equal(
+      getRequestAwakNumber(newReqAfterAdminEdit, updatedUsers),
+      'ITI/REWA/AVK/101-REV'
+    );
+
+    // Dispatched PO preserves its snapshotted Awak No. and stores separate Jawak No.
+    const dispatchedPo = {
+      ...SEED_PURCHASE_ORDERS[0],
+      id: 'PO-TEST-DISPATCHED',
+      status: 'PURCHASE_IN_PROGRESS' as const,
+      sourceRequestIds: [req1.id],
+      awakNumber: 'ITI/REWA/AVK/101-SNAP',
+      jawakNumber: 'ITI/REWA/JWK/2026/99',
+      avakJavakNumber: '',
+    };
+    awakAssert.equal(
+      getPurchaseOrderAwakNumber(dispatchedPo, [req1], updatedUsers),
+      'ITI/REWA/AVK/101-SNAP'
+    );
+    awakAssert.equal(
+      getPurchaseOrderJawakNumber(dispatchedPo),
+      'ITI/REWA/JWK/2026/99'
+    );
+
+    // Legacy PO without separate jawakNumber falls back to avakJavakNumber
+    const legacyPo = {
+      ...SEED_PURCHASE_ORDERS[0],
+      id: 'PO-TEST-LEGACY',
+      jawakNumber: undefined,
+      avakJavakNumber: 'ITI/REWA/LEGACY/412',
+    };
+    awakAssert.equal(
+      getPurchaseOrderJawakNumber(legacyPo),
+      'ITI/REWA/LEGACY/412'
+    );
+
+    // Individual consolidated line items resolve their snapshotted sourceBreakdown Awak numbers
+    const itemWithBreakdown = {
+      ...SEED_PURCHASE_ORDERS[0].consolidatedItems[0],
+      sourceBreakdown: [
+        {
+          requestId: req2.id,
+          toName: to2.name,
+          department: to2.department,
+          awakNumber: 'ITI/REWA/AVK/102',
+          qty: 5,
+        },
+      ],
+    };
+    const updatedBothUsers = updatedUsers.map((u) =>
+      u.id === to2.id ? { ...u, awakNumber: 'ITI/REWA/AVK/999-REV' } : u
+    );
+    awakAssert.deepEqual(
+      getConsolidatedItemAwakNumbers(
+        itemWithBreakdown,
+        dispatchedPo,
+        [req1, req2],
+        updatedBothUsers
+      ),
+      ['ITI/REWA/AVK/102']
+    );
+
+    // Awak uniqueness check detects duplicates across other TOs (trimmed & case-insensitive)
+    // while allowing a TO to retain or re-save their own Awak number
+    const dupForTo2 = findDuplicateAwakHolder(
+      usersSnapshot,
+      '  iti/rewa/avk/101 ',
+      to2.id
+    );
+    awakAssert.equal(dupForTo2?.id, to1.id);
+
+    const selfSaveCheck = findDuplicateAwakHolder(
+      usersSnapshot,
+      'ITI/REWA/AVK/101',
+      to1.id
+    );
+    awakAssert.equal(selfSaveCheck, undefined);
+  }
+);

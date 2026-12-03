@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { NavLink, Outlet, useNavigate, Navigate, useLocation } from 'react-router-dom';
 import {
   GraduationCap,
@@ -14,6 +14,7 @@ import {
   BookOpen,
   GitBranch,
   FileSearch,
+  FileSpreadsheet,
   PlusCircle,
   Truck,
   Check,
@@ -184,7 +185,9 @@ export const AppShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+  const [notifMaxHeight, setNotifMaxHeight] = useState<number | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const notifListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -200,11 +203,52 @@ export const AppShell: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleResize = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [mobileMenuOpen]);
+
+  const currentUserUnreadNotifications = currentUser
+    ? notifications.filter((n) => n.userId === currentUser.id && !n.read)
+    : [];
+
+  useLayoutEffect(() => {
+    if (!notifPopoverOpen || currentUserUnreadNotifications.length <= 4) {
+      setNotifMaxHeight(null);
+      return;
+    }
+
+    const updateMaxHeight = () => {
+      const container = notifListRef.current;
+      if (!container || container.children.length <= 4) {
+        setNotifMaxHeight(null);
+        return;
+      }
+      const fourthItem = container.children[3] as HTMLElement;
+      const measured = Math.ceil(
+        fourthItem.getBoundingClientRect().bottom - container.getBoundingClientRect().top
+      );
+      if (measured > 0) {
+        setNotifMaxHeight(measured);
+      }
+    };
+
+    updateMaxHeight();
+    window.addEventListener('resize', updateMaxHeight);
+    return () => window.removeEventListener('resize', updateMaxHeight);
+  }, [notifPopoverOpen, currentUserUnreadNotifications.length, language]);
+
   if (!currentUser) {
     return <Navigate to="/login" replace />;
   }
 
-  const userNotifications = notifications.filter((n) => n.userId === currentUser.id && !n.read);
+  const userNotifications = currentUserUnreadNotifications;
   const unreadCount = userNotifications.length;
 
   const navSections: NavSection[] = [
@@ -330,6 +374,13 @@ export const AppShell: React.FC = () => {
           roles: ['ADMIN'],
         },
         {
+          label: 'TO & Awak Mapping',
+          labelKey: 'nav.admin.awakMapping',
+          to: '/admin/awak-mapping',
+          icon: FileSpreadsheet,
+          roles: ['ADMIN'],
+        },
+        {
           label: 'Audit Trails',
           labelKey: 'nav.admin.audit',
           to: '/admin/audit-logs',
@@ -441,7 +492,10 @@ export const AppShell: React.FC = () => {
             </button>
 
             {notifPopoverOpen && (
-              <div className="fixed inset-x-3 top-16 max-w-sm mx-auto z-50 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px] sm:max-w-none rounded-xl bg-white border border-[#e2e8f0] shadow-xl overflow-hidden">
+              <div
+                data-scroll-lock="true"
+                className="fixed inset-x-3 top-16 max-w-sm mx-auto z-50 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px] sm:max-w-none rounded-xl bg-white border border-[#e2e8f0] shadow-xl overflow-hidden"
+              >
                 <div className="px-4 py-3 bg-white border-b border-[#e2e8f0] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-bold text-slate-900">
@@ -483,7 +537,11 @@ export const AppShell: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="max-h-[360px] overflow-y-auto divide-y divide-slate-100">
+                <div
+                  ref={notifListRef}
+                  style={notifMaxHeight ? { maxHeight: `${notifMaxHeight}px` } : undefined}
+                  className="max-h-[260px] overflow-y-auto overscroll-contain divide-y divide-slate-100"
+                >
                   {userNotifications.length === 0 ? (
                     <div className="py-12 px-6 flex flex-col items-center justify-center text-center">
                       <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3 border border-slate-200/60">
@@ -516,16 +574,16 @@ export const AppShell: React.FC = () => {
                             <CheckCircle2 className="w-4 h-4" />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-baseline justify-between gap-2 mb-0.5">
-                              <span className="text-xs font-bold text-slate-900 truncate group-hover:text-[#1e3a8a] transition-colors">
+                            <div className="flex items-start justify-between gap-2 mb-0.5">
+                              <span className="text-xs font-bold text-slate-900 whitespace-normal break-words leading-snug group-hover:text-[#1e3a8a] transition-colors">
                                 {localizeNotificationTitle(notif.title, language)}
                               </span>
-                              <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-mono text-slate-400">
+                              <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-mono text-slate-400 pt-0.5">
                                 <span>{formatShortTime(notif.createdAt, language)}</span>
                                 <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                               </div>
                             </div>
-                            <p className="text-[11px] text-slate-500 truncate">
+                            <p className="text-[11px] text-slate-500 whitespace-normal break-words leading-snug">
                               {language === 'hi' ? 'द्वारा:' : 'By:'} {localizeActor(actor, language)}
                             </p>
                           </div>
@@ -549,9 +607,6 @@ export const AppShell: React.FC = () => {
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-slate-900 leading-none">
                   {currentUser.name}
-                </span>
-                <span className="px-2 py-0.5 text-[10px] font-semibold bg-teal-50 text-[#0f766e] border border-teal-200 rounded whitespace-nowrap">
-                  {t(`role.${currentUser.role}`)}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
@@ -577,6 +632,7 @@ export const AppShell: React.FC = () => {
         {/* Mobile Backdrop */}
         {mobileMenuOpen && (
           <div
+            data-scroll-lock="true"
             onClick={() => setMobileMenuOpen(false)}
             className="fixed inset-0 bg-slate-900/40 z-20 lg:hidden no-print"
           />

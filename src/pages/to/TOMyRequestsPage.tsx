@@ -18,6 +18,7 @@ import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
 import { ModuleFilterBar } from '../../components/ui/ModuleFilterBar';
 import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/StatusBadge';
 import { RequestDetailsModal } from '../../components/ui/RequestDetailsModal';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { MaterialRequest } from '../../types';
 
 export const TOMyRequestsPage: React.FC = () => {
@@ -133,41 +134,36 @@ export const TOMyRequestsPage: React.FC = () => {
       key: 'actions',
       header: t('col.actions'),
       align: 'right',
-      width: '240px',
+      width: '120px',
+      minWidth: '100px',
       wrapText: false,
       render: (row) => (
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-1.5">
           {row.status === 'REVERTED_BY_TS' && (
-            <button
-              type="button"
+            <ActionIconButton
+              icon={<Edit3 className="w-4 h-4" />}
+              label={t('action.editResubmit')}
+              variant="amber"
               onClick={() => navigate(`/to/raise-request?edit=${row.id}`)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-colors cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>{t('action.editResubmit')}</span>
-            </button>
+            />
           )}
 
           {row.status === 'ITEM_RECEIVED_AT_STORE' && (
-            <button
-              type="button"
+            <ActionIconButton
+              icon={<CheckCircle2 className="w-4 h-4" />}
+              label={t('action.confirmPhysicalReceipt')}
+              variant="emerald"
               onClick={() => handleConfirmReceipt(row)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 shadow-2xs transition-colors cursor-pointer"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{t('action.confirmPhysicalReceipt')}</span>
-            </button>
+            />
           )}
 
-          <button
-            type="button"
-            aria-label={`View details for ${row.id}`}
+          <ActionIconButton
+            icon={<Eye className="w-4 h-4" />}
+            label={t('col.details')}
+            ariaLabel={`View details for ${row.id}`}
+            variant="indigo"
             onClick={() => setSelectedRequest(row)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>{t('col.details')}</span>
-          </button>
+          />
         </div>
       ),
     },
@@ -219,7 +215,6 @@ export const TOMyRequestsPage: React.FC = () => {
           { value: 'APPROVED_FOR_PURCHASE', label: t('status.APPROVED_FOR_PURCHASE') },
           { value: 'PRINTED_AWAITING_AVAK_JAVAK', label: t('status.PRINTED_AWAITING_AVAK_JAVAK') },
           { value: 'PURCHASE_IN_PROGRESS', label: t('status.PURCHASE_IN_PROGRESS') },
-          { value: 'PARTIALLY_FULFILLED', label: t('status.PARTIALLY_FULFILLED') },
           { value: 'ITEM_RECEIVED_AT_STORE', label: t('status.MATERIAL_DELIVERED_READY') },
           { value: 'CLOSED', label: t('status.CLOSED_CONFIRMED') },
         ]}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   FileSpreadsheet,
   Truck,
@@ -9,68 +9,99 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  Printer,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
+import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/StatusBadge';
 import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
-import { FormInput, FormSelect } from '../../components/ui/FormFields';
+import { FormInput } from '../../components/ui/FormFields';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
+import { ForwardingLetterModal } from '../../components/ui/ForwardingLetterModal';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
+import {
+  getConsolidatedItemAwakNumbers,
+  getPreviewLetterItemsForPurchaseOrder,
+  getPurchaseOrderItemType,
+  getPurchaseOrderAwakNumber,
+  getPurchaseOrderJawakNumber,
+} from '../../utils/storeLogic';
 import { PurchaseOrder } from '../../types';
 
 export const PurchaseOrdersPage: React.FC = () => {
-  const { purchaseOrders, recordAvakJavakAndGenerateOrder } = useStore();
+  const {
+    purchaseOrders,
+    requests,
+    users,
+    recordAvakJavakAndGenerateOrder,
+  } = useStore();
   const { t, language } = useLanguage();
 
-  const awaitingAvakBatches = purchaseOrders.filter(
+  const purchaseOfficerName =
+    users.find((u) => u.role === 'PURCHASE')?.name || 'Vikram Singh';
+  const principalName =
+    users.find((u) => u.role === 'PRINCIPAL')?.name || 'Dr. A.K. Mishra';
+
+  const awaitingJawakOrders = purchaseOrders.filter(
     (p) => p.status === 'AWAITING_AVAK_JAVAK'
   );
   const activeAndCompletedPos = purchaseOrders.filter(
     (p) => p.status === 'PURCHASE_IN_PROGRESS' || p.status === 'COMPLETED'
   );
 
-  // Modal state for entering Avak/Javak & generating order
-  const [selectedBatchForAvak, setSelectedBatchForAvak] =
+  // Modal state for entering Jawak & confirming order
+  const [selectedOrderForJawak, setSelectedOrderForJawak] =
     useState<PurchaseOrder | null>(null);
-  const [avakJavakNumber, setAvakJavakNumber] = useState('');
+  const [jawakNumber, setJawakNumber] = useState('');
   const [procurementMode, setProcurementMode] =
     useState<PurchaseOrder['procurementMode']>('GeM Portal');
   const [tenderRef, setTenderRef] = useState('');
   const [vendorName, setVendorName] = useState('');
-  const [avakError, setAvakError] = useState('');
+  const [jawakError, setJawakError] = useState('');
 
   // Modal state for inspecting an active/completed PO
   const [inspectPo, setInspectPo] = useState<PurchaseOrder | null>(null);
   const [inspectPage, setInspectPage] = useState(1);
 
-  const openAvakModal = (po: PurchaseOrder) => {
-    setSelectedBatchForAvak(po);
-    setAvakJavakNumber(`ITI/REWA/PUR/2026/${114 + purchaseOrders.length}`);
+  // Modal state for printing/re-printing Official Forwarding Letter
+  const [printLetterPo, setPrintLetterPo] = useState<PurchaseOrder | null>(null);
+
+  const printLetterItems = useMemo(
+    () =>
+      printLetterPo
+        ? getPreviewLetterItemsForPurchaseOrder(printLetterPo, requests)
+        : [],
+    [printLetterPo, requests]
+  );
+
+  const openJawakModal = (po: PurchaseOrder) => {
+    setSelectedOrderForJawak(po);
+    setJawakNumber('');
     setProcurementMode('GeM Portal');
     setTenderRef('');
     setVendorName('Vindhya Industrial & Lab Supplies, Rewa');
-    setAvakError('');
+    setJawakError('');
   };
 
   const handleGenerateOrderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBatchForAvak) return;
+    if (!selectedOrderForJawak) return;
 
-    if (!avakJavakNumber.trim()) {
-      setAvakError(
+    if (!jawakNumber.trim()) {
+      setJawakError(
         language === 'hi'
-          ? 'आवक/जावक प्रेषण क्रमांक अनिवार्य है।'
-          : 'Avak/Javak Dispatch Number is required.'
+          ? 'जावक प्रेषण क्रमांक अनिवार्य है।'
+          : 'Jawak Dispatch Number is required.'
       );
       return;
     }
 
     recordAvakJavakAndGenerateOrder(
-      selectedBatchForAvak.id,
-      avakJavakNumber.trim(),
+      selectedOrderForJawak.id,
+      jawakNumber.trim(),
       procurementMode,
       tenderRef.trim() || undefined,
       vendorName.trim() || undefined
@@ -78,88 +109,73 @@ export const PurchaseOrdersPage: React.FC = () => {
 
     toast.success(
       language === 'hi'
-        ? `क्रय आदेश ${selectedBatchForAvak.id} आवक/जावक क्रमांक ${avakJavakNumber.trim()} सहित प्रेषित किया गया!`
-        : `Order ${selectedBatchForAvak.id} dispatched with Avak/Javak No. ${avakJavakNumber.trim()}!`
+        ? `क्रय आदेश ${selectedOrderForJawak.id} जावक क्रमांक ${jawakNumber.trim()} सहित पुष्टि एवं प्रेषित किया गया!`
+        : `Order ${selectedOrderForJawak.id} confirmed & dispatched with Jawak No. ${jawakNumber.trim()}!`
     );
-    setSelectedBatchForAvak(null);
+    setSelectedOrderForJawak(null);
   };
 
   const awaitingColumns: DataTableColumn<PurchaseOrder>[] = [
     {
       id: 'id',
-      header: language === 'hi' ? 'बैच / क्रय आदेश क्रमांक' : 'Batch / PO ID',
+      header: language === 'hi' ? 'क्रय आदेश क्रमांक' : 'PO ID',
+      width: '125px',
+      minWidth: '115px',
+      wrapText: false,
       accessor: (p) => p.id,
       sortable: true,
       cell: (p) => (
-        <div>
-          <span className="font-mono font-bold text-[#1e3a8a]">{p.id}</span>
-          <p className="text-[11px] font-mono text-slate-500">
-            {language === 'hi' ? 'प्रिंट:' : 'Printed:'}{' '}
-            {format(new Date(p.createdAt), 'dd MMM yyyy')}
-          </p>
-        </div>
-      ),
-    },
-    {
-      id: 'sourceReqs',
-      header: language === 'hi' ? 'संलग्न मांग पत्र' : 'Linked Requisitions',
-      accessor: (p) => p.sourceRequestIds.join(', '),
-      cell: (p) => (
-        <div className="flex flex-wrap gap-1">
-          {p.sourceRequestIds.map((reqId) => (
-            <span
-              key={reqId}
-              className="px-2 py-0.5 text-xs font-mono font-semibold bg-indigo-50 text-[#1e3a8a] border border-indigo-200 rounded"
-            >
-              {reqId}
-            </span>
-          ))}
-        </div>
+        <span className="font-mono font-bold text-xs text-[#1e3a8a] whitespace-nowrap">
+          {p.id}
+        </span>
       ),
     },
     {
       id: 'items',
-      header: language === 'hi' ? 'समेकित सामग्री' : 'Consolidated Items',
+      header: t('col.requestedMaterials'),
+      width: '210px',
+      minWidth: '185px',
+      wrapText: false,
       accessor: (p) => p.consolidatedItems.map((i) => i.itemName).join(', '),
-      cell: (p) => (
-        <div className="space-y-1">
-          {p.consolidatedItems.map((item) => (
-            <div key={item.id} className="flex items-center gap-1.5 text-xs">
-              <StatusBadge status={item.itemType} size="sm" />
-              <span className="font-medium text-slate-800">{item.itemName}</span>
-              <span className="font-mono text-slate-600">
-                ({item.orderedQty} {item.unit})
-              </span>
-            </div>
-          ))}
-        </div>
-      ),
+      cell: (p) => <RequestItemsSummaryCell items={p.consolidatedItems} />,
     },
     {
       id: 'status',
-      header: language === 'hi' ? 'बैच स्थिति' : 'Batch Status',
+      header: t('col.status'),
+      width: '175px',
+      wrapText: false,
       accessor: (p) => p.status,
       cell: (p) => <StatusBadge status={p.status} />,
     },
     {
       id: 'actions',
-      header: language === 'hi' ? 'ऑफलाइन प्रेषण कार्यवाही' : 'Offline Dispatch Action',
+      header: t('col.actions'),
       accessor: (p) => p.id,
       align: 'right',
+      width: '100px',
+      minWidth: '96px',
+      wrapText: false,
       cell: (p) => (
-        <button
-          type="button"
-          aria-label={`Enter Avak/Javak and Generate Order for ${p.id}`}
-          onClick={() => openAvakModal(p)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#1e3a8a] hover:bg-[#172554] shadow-2xs transition-colors cursor-pointer"
-        >
-          <Stamp className="w-3.5 h-3.5" />
-          <span>
-            {language === 'hi'
-              ? 'आवक/जावक दर्ज करें एवं आदेश बनाएं'
-              : 'Enter Avak/Javak & Generate Order'}
-          </span>
-        </button>
+        <div className="flex items-center justify-end gap-1.5">
+          <ActionIconButton
+            icon={<Printer className="w-4 h-4" />}
+            label={
+              language === 'hi'
+                ? 'शासकीय पत्र प्रिंट करें'
+                : 'Print Official Letter'
+            }
+            ariaLabel={`Print Official Letter for ${p.id}`}
+            variant="indigo"
+            onClick={() => setPrintLetterPo(p)}
+          />
+          <ActionIconButton
+            icon={<Stamp className="w-4 h-4" />}
+            label={language === 'hi' ? 'जावक दर्ज करें' : 'Enter Jawak'}
+            ariaLabel={`Enter Jawak for ${p.id}`}
+            variant="primary"
+            onClick={() => openJawakModal(p)}
+          />
+        </div>
       ),
     },
   ];
@@ -167,30 +183,40 @@ export const PurchaseOrdersPage: React.FC = () => {
   const activePoColumns: DataTableColumn<PurchaseOrder>[] = [
     {
       id: 'id',
-      header: t('col.poId'),
-      width: '120px',
+      header: language === 'hi' ? 'क्रय आदेश क्रमांक' : 'PO ID',
+      width: '125px',
+      minWidth: '115px',
+      wrapText: false,
       accessor: (p) => p.id,
       sortable: true,
       cell: (p) => (
-        <span className="font-mono font-bold text-xs text-[#1e3a8a] whitespace-nowrap">{p.id}</span>
-      ),
-    },
-    {
-      id: 'avakJavakNumber',
-      header: language === 'hi' ? 'आवक/जावक क्र.' : 'Avak/Javak No.',
-      width: '180px',
-      accessor: (p) => p.avakJavakNumber || '',
-      sortable: true,
-      cell: (p) => (
-        <span className="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 whitespace-nowrap">
-          {p.avakJavakNumber || '—'}
+        <span className="font-mono font-bold text-xs text-[#1e3a8a] whitespace-nowrap">
+          {p.id}
         </span>
       ),
     },
     {
+      id: 'jawakNumber',
+      header: language === 'hi' ? 'जावक क्र.' : 'Jawak No.',
+      width: '190px',
+      wrapText: false,
+      accessor: (p) => getPurchaseOrderJawakNumber(p),
+      sortable: true,
+      cell: (p) => {
+        const jawak = getPurchaseOrderJawakNumber(p);
+        return (
+          <span className="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 whitespace-nowrap">
+            {jawak || '—'}
+          </span>
+        );
+      },
+    },
+    {
       id: 'challans',
       header: language === 'hi' ? 'कुल चालान' : 'Challan Count',
-      width: '110px',
+      align: 'center',
+      width: '130px',
+      wrapText: false,
       accessor: (p) => p.challans.length,
       sortable: true,
       cell: (p) => (
@@ -223,126 +249,137 @@ export const PurchaseOrdersPage: React.FC = () => {
       header: t('col.actions'),
       accessor: (p) => p.id,
       align: 'right',
+      width: '100px',
+      minWidth: '96px',
+      wrapText: false,
       cell: (p) => (
-        <button
-          type="button"
-          aria-label={`Inspect Purchase Order ${p.id}`}
-          onClick={() => {
-            setInspectPo(p);
-            setInspectPage(1);
-          }}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
-        >
-          <Eye className="w-3.5 h-3.5" />
-          <span>{t('action.view')}</span>
-        </button>
+        <div className="flex items-center justify-end gap-1.5">
+          <ActionIconButton
+            icon={<Printer className="w-4 h-4" />}
+            label={
+              language === 'hi'
+                ? 'शासकीय पत्र प्रिंट करें'
+                : 'Print Official Letter'
+            }
+            ariaLabel={`Print Official Letter for ${p.id}`}
+            variant="indigo"
+            onClick={() => setPrintLetterPo(p)}
+          />
+          <ActionIconButton
+            icon={<Eye className="w-4 h-4" />}
+            label={t('action.view')}
+            ariaLabel={`Inspect Purchase Order ${p.id}`}
+            variant="neutral"
+            onClick={() => {
+              setInspectPo(p);
+              setInspectPage(1);
+            }}
+          />
+        </div>
       ),
     },
   ];
 
+  const modalMappedAwak = selectedOrderForJawak
+    ? getPurchaseOrderAwakNumber(selectedOrderForJawak, requests, users)
+    : '';
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        badgeText={
-          language === 'hi'
-            ? 'चरण 7: आवक/जावक प्रविष्टि एवं आदेश पंजी'
-            : 'STEP 7: AVAK/JAVAK ENTRY & ORDER REGISTER'
-        }
-        title={
-          language === 'hi'
-            ? 'क्रय आदेश एवं ऑफलाइन आवक/जावक प्रेषण'
-            : 'Purchase Orders & Offline Avak/Javak Dispatch'
-        }
-        subtitle={
-          language === 'hi'
-            ? 'शासकीय क्रय आदेश जारी करने एवं विक्रेता चालान पूर्ति निगरानी हेतु प्रिंट अग्रसारण पत्रों के लिए संस्थागत आवक/जावक पंजी क्रमांक दर्ज करें।'
-            : 'Record the institutional inward/outward (Avak/Javak) register number for printed forwarding letters to generate official purchase orders and monitor vendor challan fulfillment.'
-        }
-      />
+      <div className="no-print space-y-6">
+        <PageHeader
+          badgeText={
+            language === 'hi'
+              ? 'चरण 7: जावक प्रविष्टि एवं आदेश पंजी'
+              : 'STEP 7: JAWAK ENTRY & ORDER REGISTER'
+          }
+          title={
+            language === 'hi'
+              ? 'क्रय आदेश एवं ऑफलाइन जावक प्रेषण'
+              : 'Purchase Orders & Offline Jawak Dispatch'
+          }
+        />
 
-      {/* Section 1: Printed Batches Awaiting Avak/Javak (Shown only when pending) */}
-      {awaitingAvakBatches.length > 0 && (
+        {/* Section 1: Orders Awaiting Jawak Dispatch (Shown only when pending) */}
+        {awaitingJawakOrders.length > 0 && (
+          <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-2xs p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <FileSpreadsheet className="w-4 h-4 text-amber-600" />
+                  <span>
+                    {language === 'hi'
+                      ? 'प्रेषण प्रतीक्षारत आदेश'
+                      : 'Orders Awaiting Dispatch'}
+                  </span>
+                </h2>
+              </div>
+            </div>
+
+            <DataTable
+              data={awaitingJawakOrders}
+              columns={awaitingColumns}
+              keyExtractor={(p) => p.id}
+            />
+          </div>
+        )}
+
+        {/* Section 2: Purchase Orders */}
         <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-2xs p-5 space-y-4">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <FileSpreadsheet className="w-4 h-4 text-amber-600" />
-                <span>
-                  {language === 'hi'
-                    ? `प्रेषण प्रतीक्षारत बैच (${awaitingAvakBatches.length})`
-                    : `Batches Awaiting Dispatch (${awaitingAvakBatches.length})`}
-                </span>
+                <Truck className="w-4 h-4 text-[#0f766e]" />
+                <span>{language === 'hi' ? 'क्रय आदेश' : 'Purchase Orders'}</span>
               </h2>
             </div>
           </div>
 
           <DataTable
-            data={awaitingAvakBatches}
-            columns={awaitingColumns}
+            data={activeAndCompletedPos}
+            columns={activePoColumns}
             keyExtractor={(p) => p.id}
+            emptyTitle={
+              language === 'hi'
+                ? 'कोई सक्रिय अथवा पूर्ण क्रय आदेश नहीं है'
+                : 'No Active or Completed Purchase Orders'
+            }
+            emptyDescription={
+              language === 'hi'
+                ? 'सक्रिय क्रय आदेश जनरेट करने हेतु ऊपर प्रतीक्षारत आदेश पर जावक क्रमांक दर्ज करें।'
+                : 'Enter a Jawak number on a pending order above to confirm and generate an active Purchase Order.'
+            }
           />
         </div>
-      )}
-
-      {/* Section 2: Purchase Orders */}
-      <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-2xs p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Truck className="w-4 h-4 text-[#0f766e]" />
-              <span>{language === 'hi' ? 'क्रय आदेश' : 'Purchase Orders'}</span>
-            </h2>
-          </div>
-        </div>
-
-        <DataTable
-          data={activeAndCompletedPos}
-          columns={activePoColumns}
-          keyExtractor={(p) => p.id}
-          emptyTitle={
-            language === 'hi'
-              ? 'कोई सक्रिय अथवा पूर्ण क्रय आदेश नहीं है'
-              : 'No Active or Completed Purchase Orders'
-          }
-          emptyDescription={
-            language === 'hi'
-              ? 'सक्रिय क्रय आदेश जनरेट करने हेतु ऊपर प्रिंट किए गए बैच पर आवक/जावक क्रमांक दर्ज करें।'
-              : 'Enter an Avak/Javak number on a printed batch above to generate an active Purchase Order.'
-          }
-        />
       </div>
 
-      {/* Modal: Enter Avak/Javak & Generate Order */}
-      {selectedBatchForAvak && (
+      {/* Modal: Enter Jawak */}
+      {selectedOrderForJawak && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="avak-modal-title"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
+          aria-labelledby="jawak-modal-title"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto no-print"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
-            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 gap-2">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <Stamp className="w-5 h-5 text-teal-400 shrink-0" />
+                <Stamp className="w-5 h-5 text-[#0f766e] shrink-0" />
                 <div className="min-w-0">
-                  <h2 id="avak-modal-title" className="text-sm font-bold truncate">
+                  <h2 id="jawak-modal-title" className="text-sm font-bold text-slate-900 truncate">
                     {language === 'hi'
-                      ? `आवक/जावक दर्ज करें एवं आदेश बनाएं — ${selectedBatchForAvak.id}`
-                      : `Enter Avak/Javak & Generate Order — ${selectedBatchForAvak.id}`}
+                      ? `जावक दर्ज करें — ${selectedOrderForJawak.id}`
+                      : `Enter Jawak — ${selectedOrderForJawak.id}`}
                   </h2>
-                  <p className="text-[11px] text-slate-300 truncate hidden sm:block">
-                    {language === 'hi' ? 'संलग्न मांग पत्र:' : 'Linked Requisitions:'}{' '}
-                    {selectedBatchForAvak.sourceRequestIds.join(', ')}
-                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <VoiceTypeToggle targetInputId="avak-javak-input" size="xs" variant="dark" />
+                <VoiceTypeToggle targetInputId="jawak-dispatch-input" size="xs" variant="light" />
                 <button
                   type="button"
-                  aria-label="Close Avak/Javak Modal"
-                  onClick={() => setSelectedBatchForAvak(null)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  aria-label="Close Jawak Modal"
+                  onClick={() => setSelectedOrderForJawak(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -350,28 +387,39 @@ export const PurchaseOrdersPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleGenerateOrderSubmit} noValidate className="p-6 space-y-4 overflow-y-auto flex-1">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-600">
+                  {language === 'hi'
+                    ? 'टी.ओ. से आवक (इनवर्ड) क्र.:'
+                    : 'Mapped TO Awak No.:'}
+                </span>
+                <span className="font-mono font-bold text-[#1e3a8a]">
+                  {modalMappedAwak || (language === 'hi' ? 'निर्धारित नहीं' : 'Not Configured')}
+                </span>
+              </div>
+
               <FormInput
-                id="avak-javak-input"
-                label={language === 'hi' ? 'आवक/जावक प्रेषण क्रमांक' : 'Avak/Javak Dispatch Number'}
+                id="jawak-dispatch-input"
+                label={language === 'hi' ? 'जावक प्रेषण क्रमांक' : 'Jawak Dispatch Number'}
                 required
-                placeholder="e.g., ITI/REWA/PUR/2026/114"
-                value={avakJavakNumber}
+                placeholder="e.g., ITI/REWA/JWK/2026/114"
+                value={jawakNumber}
                 onChange={(e) => {
-                  setAvakJavakNumber(e.target.value);
-                  setAvakError('');
+                  setJawakNumber(e.target.value);
+                  setJawakError('');
                 }}
-                error={avakError}
+                error={jawakError}
                 helperText={
                   language === 'hi'
-                    ? 'प्रिंट किए गए पत्र पर अंकित आधिकारिक ऑफलाइन आवक/जावक पंजी मुहर क्रमांक'
-                    : 'Official offline dispatch register stamp number recorded on the printed letter'
+                    ? 'आदेश की पुष्टि एवं जारी करने हेतु आधिकारिक जावक (आउटवर्ड) पंजी क्रमांक दर्ज करें'
+                    : 'Enter the official outward (Jawak) dispatch register number to confirm this order'
                 }
               />
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setSelectedBatchForAvak(null)}
+                  onClick={() => setSelectedOrderForJawak(null)}
                   className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
                 >
                   {language === 'hi' ? 'रद्द करें' : 'Cancel'}
@@ -383,8 +431,8 @@ export const PurchaseOrdersPage: React.FC = () => {
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
                     {language === 'hi'
-                      ? 'आवक/जावक पुष्टि करें एवं आदेश जारी करें'
-                      : 'Confirm Avak/Javak & Dispatch Order'}
+                      ? 'जावक पुष्टि करें एवं आदेश जारी करें'
+                      : 'Confirm Jawak & Dispatch Order'}
                   </span>
                 </button>
               </div>
@@ -399,21 +447,21 @@ export const PurchaseOrdersPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="inspect-po-title"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto no-print"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl my-auto max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <Layers className="w-5 h-5 text-teal-400" />
+                <Layers className="w-5 h-5 text-[#1e3a8a]" />
                 <div>
-                  <h2 id="inspect-po-title" className="text-sm font-bold">
+                  <h2 id="inspect-po-title" className="text-sm font-bold text-slate-900">
                     {language === 'hi'
                       ? `क्रय आदेश विवरण — ${inspectPo.id}`
                       : `Purchase Order Dossier — ${inspectPo.id}`}
                   </h2>
-                  <p className="text-[11px] text-slate-300 font-mono">
-                    {language === 'hi' ? 'आवक/जावक:' : 'Avak/Javak:'}{' '}
-                    {inspectPo.avakJavakNumber || (language === 'hi' ? 'प्रतीक्षारत' : 'Pending')}
+                  <p className="text-[11px] text-slate-500 font-mono">
+                    {language === 'hi' ? 'जावक:' : 'Jawak:'}{' '}
+                    {getPurchaseOrderJawakNumber(inspectPo) || (language === 'hi' ? 'प्रतीक्षारत' : 'Pending')}
                   </p>
                 </div>
               </div>
@@ -421,7 +469,7 @@ export const PurchaseOrdersPage: React.FC = () => {
                 type="button"
                 aria-label="Close PO Details Modal"
                 onClick={() => setInspectPo(null)}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -443,17 +491,17 @@ export const PurchaseOrdersPage: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 rounded-xl overflow-x-auto overflow-y-auto max-h-[380px]">
                   <table className="w-full text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700">
+                    <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-700">
                       <tr>
-                        <th className="px-3.5 py-2.5 text-left font-bold">
+                        <th className="px-4 py-2.5 text-left font-bold min-w-[240px]">
                           {language === 'hi' ? 'सामग्री का नाम' : 'Item Name'}
                         </th>
-                        <th className="px-3.5 py-2.5 text-left font-bold">
-                          {language === 'hi' ? 'प्रकार' : 'Type'}
+                        <th className="px-4 py-2.5 text-left font-bold min-w-[420px]">
+                          {language === 'hi' ? 'आवक क्र.' : 'Awak No.'}
                         </th>
-                        <th className="px-3.5 py-2.5 text-right font-bold">
+                        <th className="px-4 py-2.5 text-right font-bold w-[140px] whitespace-nowrap">
                           {language === 'hi' ? 'आदेशित मात्रा' : 'Ordered Quantity'}
                         </th>
                       </tr>
@@ -461,19 +509,40 @@ export const PurchaseOrdersPage: React.FC = () => {
                     <tbody className="divide-y divide-slate-100">
                       {inspectPo.consolidatedItems
                         .slice((inspectPage - 1) * 5, inspectPage * 5)
-                        .map((item) => (
-                          <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
-                            <td className="px-3.5 py-2.5 font-semibold text-slate-900">
-                              {item.itemName}
-                            </td>
-                            <td className="px-3.5 py-2.5">
-                              <StatusBadge status={item.itemType} size="sm" />
-                            </td>
-                            <td className="px-3.5 py-2.5 text-right font-mono font-bold text-slate-800">
-                              {item.orderedQty} {item.unit}
-                            </td>
-                          </tr>
-                        ))}
+                        .map((item) => {
+                          const itemAwakList = getConsolidatedItemAwakNumbers(
+                            item,
+                            inspectPo,
+                            requests,
+                            users
+                          );
+                          return (
+                            <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
+                              <td className="px-4 py-3 font-semibold text-slate-900 min-w-[240px]">
+                                {item.itemName}
+                              </td>
+                              <td className="px-4 py-3 min-w-[420px]">
+                                {itemAwakList.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1.5 max-h-[60px] overflow-y-auto pr-1">
+                                    {itemAwakList.map((awak) => (
+                                      <span
+                                        key={awak}
+                                        className="font-mono text-xs font-semibold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 whitespace-nowrap"
+                                      >
+                                        {awak}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs font-mono text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-bold text-slate-800 w-[140px] whitespace-nowrap">
+                                {item.orderedQty} {item.unit}
+                              </td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
@@ -524,7 +593,23 @@ export const PurchaseOrdersPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetPo = inspectPo;
+                  setInspectPo(null);
+                  setPrintLetterPo(targetPo);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>
+                  {language === 'hi'
+                    ? 'शासकीय पत्र प्रिंट करें'
+                    : 'Print Official Letter'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setInspectPo(null)}
@@ -536,6 +621,29 @@ export const PurchaseOrdersPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal: Official Forwarding Letter Preview & Print for any PO */}
+      <ForwardingLetterModal
+        isOpen={Boolean(printLetterPo)}
+        onClose={() => setPrintLetterPo(null)}
+        requisitionIds={printLetterPo?.sourceRequestIds ?? []}
+        items={printLetterItems}
+        purchaseOfficerName={purchaseOfficerName}
+        principalName={principalName}
+        awakNumber={
+          printLetterPo
+            ? getPurchaseOrderAwakNumber(printLetterPo, requests, users)
+            : ''
+        }
+        jawakNumber={
+          printLetterPo ? getPurchaseOrderJawakNumber(printLetterPo) : ''
+        }
+        letterDate={printLetterPo?.letterPrintedAt || printLetterPo?.createdAt}
+        poId={printLetterPo?.id}
+        lockedOrderType={
+          printLetterPo ? getPurchaseOrderItemType(printLetterPo) : undefined
+        }
+      />
     </div>
   );
 };

@@ -167,6 +167,10 @@ export const TRANSLATIONS: TranslationDictionary = {
     en: 'Users & Hierarchy Mapping',
     hi: 'उपयोगकर्ता एवं पदानुक्रम',
   },
+  'nav.admin.awakMapping': {
+    en: 'TO & Awak Mapping',
+    hi: 'टी.ओ. एवं आवक मैपिंग',
+  },
   'nav.admin.audit': {
     en: 'Audit Trails',
     hi: 'ऑडिट लॉग्स',
@@ -440,12 +444,12 @@ export const TRANSLATIONS: TranslationDictionary = {
     hi: 'क्रय हेतु स्वीकृत (अनुमोदित)',
   },
   'status.PRINTED_AWAITING_AVAK_JAVAK': {
-    en: 'Printed • Awaiting Avak/Javak',
-    hi: 'पत्र प्रिंट • आवक/जावक प्रतीक्षारत',
+    en: 'Printed • Awaiting Jawak',
+    hi: 'पत्र प्रिंट • जावक प्रतीक्षारत',
   },
   'status.AWAITING_AVAK_JAVAK': {
-    en: 'Awaiting Avak/Javak',
-    hi: 'आवक/जावक क्रमांक प्रतीक्षारत',
+    en: 'Awaiting Jawak',
+    hi: 'जावक क्रमांक प्रतीक्षारत',
   },
   'status.PURCHASE_IN_PROGRESS': {
     en: 'Purchase In Progress',
@@ -467,6 +471,10 @@ export const TRANSLATIONS: TranslationDictionary = {
     en: 'Closed & Verified',
     hi: 'पूर्णतः संपन्न एवं संचित',
   },
+  'status.COMPLETED': {
+    en: 'Completed',
+    hi: 'पूर्ण',
+  },
   'status.ORDER_PLACED_AWAITING_DELIVERY': {
     en: 'Order Placed • Awaiting Delivery',
     hi: 'आदेश जारी • सामग्री प्रदाय प्रतीक्षारत',
@@ -481,13 +489,13 @@ export const TRANSLATIONS: TranslationDictionary = {
   },
 
   // Item Types
-  'itemType.TRADE': {
-    en: 'Trade Syllabus Material',
-    hi: 'पाठ्यक्रम सामग्री (Trade)',
+  'itemType.TENDER': {
+    en: 'Tender Material',
+    hi: 'निविदा सामग्री',
   },
-  'itemType.NON_TRADE': {
-    en: 'Special Workshop / Non-Trade',
-    hi: 'विशेष / गैर-ट्रेड सामग्री',
+  'itemType.NON_TENDER': {
+    en: 'Special Workshop / Non-Tender',
+    hi: 'विशेष / गैर-निविदा सामग्री',
   },
 
   // Audit Actions
@@ -708,12 +716,12 @@ export const TRANSLATIONS: TranslationDictionary = {
     hi: 'संपादित करें',
   },
   'action.confirmReceipt': {
-    en: 'Confirm Receipt',
-    hi: 'प्राप्ति पुष्टि करें',
+    en: 'Confirm Request',
+    hi: 'मांग पुष्टि करें',
   },
   'action.confirmPhysicalReceipt': {
-    en: 'Confirm Physical Receipt',
-    hi: 'भौतिक प्राप्ति पुष्टि करें',
+    en: 'Confirm Request',
+    hi: 'मांग पुष्टि करें',
   },
 
   // Raise Request Page (TORaiseRequestPage)
@@ -730,7 +738,7 @@ export const TRANSLATIONS: TranslationDictionary = {
     hi: 'मांग पत्र संशोधन एवं पुनः प्रस्तुति — {id}',
   },
   'req.createSubtitle': {
-    en: 'Create a Trade or Non-Trade material indent for workshop practicals or institutional events.',
+    en: 'Create a Tender or Non-Tender material indent for workshop practicals or institutional events.',
     hi: 'कार्यशाला प्रायोगिक प्रशिक्षण अथवा संस्थागत गतिविधियों हेतु मांग पत्र तैयार करें।',
   },
   'req.editSubtitle': {
@@ -770,8 +778,8 @@ export const TRANSLATIONS: TranslationDictionary = {
     hi: 'सामग्री नाम, कोड या ट्रेड खोजें...',
   },
   'req.otherItemLabel': {
-    en: 'Other (Non-Trade / Ad-hoc Item)',
-    hi: 'अन्य (गैर-ट्रेड / विशेष आवश्यकता सामग्री)',
+    en: 'Other (Non-Tender / Ad-hoc Item)',
+    hi: 'अन्य (गैर-निविदा / विशेष आवश्यकता सामग्री)',
   },
   'req.otherItemSubLabel': {
     en: 'Custom requirement not listed in institutional catalog',
@@ -1254,8 +1262,8 @@ export const TRANSLATIONS: TranslationDictionary = {
     hi: 'सामग्री अधिप्राप्ति एवं मांग पत्र पोर्टल',
   },
   'login.officialEmail': {
-    en: 'Official Email',
-    hi: 'शासकीय ईमेल',
+    en: 'Email',
+    hi: 'ईमेल',
   },
   'login.password': {
     en: 'Password',

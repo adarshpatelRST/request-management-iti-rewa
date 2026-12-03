@@ -322,7 +322,10 @@ export const LoginPage: React.FC = () => {
                 htmlFor="login-email"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                {t('login.officialEmail')}
+                {t('login.officialEmail')}{' '}
+                <span className="text-rose-600 font-bold" aria-hidden="true">
+                  *
+                </span>
               </label>
               <div className="relative">
                 <Mail className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
@@ -354,7 +357,10 @@ export const LoginPage: React.FC = () => {
                 htmlFor="login-password"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                {t('login.password')}
+                {t('login.password')}{' '}
+                <span className="text-rose-600 font-bold" aria-hidden="true">
+                  *
+                </span>
               </label>
               <div className="relative">
                 <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />

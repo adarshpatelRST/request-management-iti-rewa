@@ -20,6 +20,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { FormInput, FormTextarea } from '../../components/ui/FormFields';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { DropSearch, ComboboxItem } from '../../components/ui/DropSearch';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { validateOptionalSpecifications } from '../../utils/storeLogic';
 import { ItemType } from '../../types';
 
@@ -121,10 +122,10 @@ export const TORaiseRequestPage: React.FC = () => {
         id: 'OTHER',
         label: t('req.otherItemLabel'),
         subLabel: t('req.otherItemSubLabel'),
-        badgeText: 'NON-TRADE',
+        badgeText: language === 'hi' ? 'गैर-निविदा' : 'NON-TENDER',
       },
     ],
-    [catalogItems, t]
+    [catalogItems, t, language]
   );
 
   const selectedCatalogItem = useMemo(
@@ -170,7 +171,7 @@ export const TORaiseRequestPage: React.FC = () => {
           id: editingItemId || `item-${Date.now()}`,
           catalogItemId: null,
           itemName: builderCustomName.trim().slice(0, 50),
-          itemType: 'NON_TRADE',
+          itemType: 'NON_TENDER',
           category: currentUser?.department || 'General',
           unit: builderCustomUnit.trim() || 'Units',
           requestedQty: qtyNum,
@@ -181,7 +182,7 @@ export const TORaiseRequestPage: React.FC = () => {
           catalogItemId: selectedCatalogItem!.id,
           itemCode: selectedCatalogItem!.code,
           itemName: selectedCatalogItem!.name,
-          itemType: 'TRADE',
+          itemType: 'TENDER',
           category: selectedCatalogItem!.category,
           unit: selectedCatalogItem!.unit,
           requestedQty: qtyNum,
@@ -194,7 +195,7 @@ export const TORaiseRequestPage: React.FC = () => {
         if (item.id === editingItemId) return false;
         if (isOther) {
           return (
-            item.itemType === 'NON_TRADE' &&
+            item.itemType === 'NON_TENDER' &&
             item.itemName.trim().toLowerCase() === builderCustomName.trim().toLowerCase()
           );
         }
@@ -242,7 +243,7 @@ export const TORaiseRequestPage: React.FC = () => {
       const existingIndex = addedItems.findIndex((item) => {
         if (isOther) {
           return (
-            item.itemType === 'NON_TRADE' &&
+            item.itemType === 'NON_TENDER' &&
             item.itemName.trim().toLowerCase() === builderCustomName.trim().toLowerCase()
           );
         }
@@ -705,24 +706,22 @@ export const TORaiseRequestPage: React.FC = () => {
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                type="button"
-                                aria-label={`Edit ${item.itemName}`}
+                              <ActionIconButton
+                                icon={<Edit2 className="w-3.5 h-3.5" />}
+                                label={language === 'hi' ? 'संपादित करें' : 'Edit Item'}
+                                ariaLabel={`Edit ${item.itemName}`}
+                                variant="ghost"
+                                className="w-7 h-7"
                                 onClick={() => handleEditItem(item)}
-                                className="p-1 rounded text-slate-500 hover:text-[#1e3a8a] hover:bg-indigo-50 transition-colors cursor-pointer"
-                                title="Edit item"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Delete ${item.itemName}`}
+                              />
+                              <ActionIconButton
+                                icon={<Trash2 className="w-3.5 h-3.5" />}
+                                label={language === 'hi' ? 'हटाएं' : 'Delete Item'}
+                                ariaLabel={`Delete ${item.itemName}`}
+                                variant="ghost"
+                                className="w-7 h-7 hover:text-rose-600 hover:bg-rose-50"
                                 onClick={() => handleDeleteItem(item.id)}
-                                className="p-1 rounded text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                title="Delete item"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              />
                             </div>
                           </td>
                         </tr>

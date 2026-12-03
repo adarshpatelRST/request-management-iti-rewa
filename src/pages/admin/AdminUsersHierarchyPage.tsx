@@ -22,6 +22,7 @@ import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
 import { ModuleFilterBar, FilterField } from '../../components/ui/ModuleFilterBar';
 import { DropSearch, ComboboxItem } from '../../components/ui/DropSearch';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { User, UserRole, CreateUserPayload, UpdateUserPayload } from '../../types';
 import { validatePassword } from '../../utils/storeLogic';
 
@@ -397,15 +398,18 @@ export const AdminUsersHierarchyPage: React.FC = () => {
     {
       id: 'actions',
       header: t('col.actions'),
+      align: 'right',
+      width: '72px',
+      minWidth: '68px',
+      wrapText: false,
       cell: (u) => (
-        <button
-          type="button"
+        <ActionIconButton
+          icon={<Edit3 className="w-4 h-4" />}
+          label={t('action.edit')}
+          ariaLabel={`Edit user ${u.name}`}
+          variant="neutral"
           onClick={() => openEditModal(u)}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-[#1e3a8a] bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 transition-colors cursor-pointer"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          <span>{t('action.edit')}</span>
-        </button>
+        />
       ),
     },
   ];
@@ -502,16 +506,16 @@ export const AdminUsersHierarchyPage: React.FC = () => {
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
-            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 gap-2">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <UserPlus className="w-5 h-5 text-teal-400 shrink-0" />
+                <UserPlus className="w-5 h-5 text-[#1e3a8a] shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold truncate">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
                     {language === 'hi'
                       ? 'नया संस्थागत उपयोगकर्ता बनाएं'
                       : 'Create New Institutional User'}
                   </h3>
-                  <p className="text-[11px] text-slate-300 truncate hidden sm:block">
+                  <p className="text-[11px] text-slate-500 truncate hidden sm:block">
                     {language === 'hi'
                       ? 'भूमिका आधारित पहुंच नियंत्रण एवं पर्यवेक्षी मैपिंग सहित नया अधिकारी खाता जोड़ें'
                       : 'Add a new officer account with role-based access control and supervisory mapping'}
@@ -519,12 +523,12 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <VoiceTypeToggle size="xs" variant="dark" />
+                <VoiceTypeToggle size="xs" variant="light" />
                 <button
                   type="button"
                   aria-label="Close Modal"
                   onClick={() => setCreateModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -765,16 +769,16 @@ export const AdminUsersHierarchyPage: React.FC = () => {
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
-            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 gap-2">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <Edit3 className="w-5 h-5 text-teal-400 shrink-0" />
+                <Edit3 className="w-5 h-5 text-[#1e3a8a] shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold truncate">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
                     {language === 'hi'
                       ? `उपयोगकर्ता प्रोफाइल संपादित करें — ${editingUser.name}`
                       : `Edit User Profile — ${editingUser.name}`}
                   </h3>
-                  <p className="text-[11px] text-slate-300 truncate hidden sm:block">
+                  <p className="text-[11px] text-slate-500 truncate hidden sm:block">
                     {language === 'hi'
                       ? 'अधिकारी विवरण, क्रेडेंशियल, पद अथवा पर्यवेक्षी मैपिंग अद्यतन करें'
                       : 'Update officer details, credentials, role, or supervisory routing'}
@@ -782,12 +786,12 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <VoiceTypeToggle size="xs" variant="dark" />
+                <VoiceTypeToggle size="xs" variant="light" />
                 <button
                   type="button"
                   aria-label="Close Modal"
                   onClick={() => setEditingUser(null)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>

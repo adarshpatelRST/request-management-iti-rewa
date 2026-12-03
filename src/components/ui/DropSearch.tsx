@@ -151,7 +151,7 @@ export const DropSearch: React.FC<DropSearchProps> = ({
                 className="flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-slate-400 text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
               />
             </div>
-            <Command.List className="max-h-[280px] overflow-y-auto overflow-x-hidden p-1.5 bg-white divide-y divide-slate-50">
+            <Command.List className="max-h-[280px] overflow-y-auto overflow-x-hidden overscroll-contain p-1.5 bg-white divide-y divide-slate-50">
               {filteredItems.length === 0 && (
                 <Command.Empty className="py-6 text-center text-xs text-slate-500">
                   {displayEmptyMessage}
@@ -165,17 +165,14 @@ export const DropSearch: React.FC<DropSearchProps> = ({
                       effectiveChange(null);
                       handleOpenChange(false);
                     }}
-                    className="relative flex cursor-pointer select-none items-center rounded-lg px-2.5 py-2 text-sm outline-none hover:bg-slate-100 aria-selected:bg-indigo-50 aria-selected:text-[#1e3a8a] transition-colors"
+                    className="relative flex cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2 text-sm outline-none hover:bg-slate-100 aria-selected:bg-indigo-50 aria-selected:text-[#1e3a8a] transition-colors"
                   >
-                    <Check
-                      className={cn(
-                        "mr-2 h-4 w-4 size-4 shrink-0 text-[#1e3a8a]",
-                        value === null || value === allOption.id
-                          ? "opacity-100"
-                          : "opacity-0",
-                      )}
-                    />
                     <span className="font-semibold text-slate-900">{allOption.label}</span>
+                    {(value === null || value === allOption.id) && (
+                      <Check
+                        className="ml-2 h-4 w-4 size-4 shrink-0 text-[#1e3a8a]"
+                      />
+                    )}
                   </Command.Item>
                 )}
                 {filteredItems.map((item) => {
@@ -189,39 +186,38 @@ export const DropSearch: React.FC<DropSearchProps> = ({
                         handleOpenChange(false);
                       }}
                       className={cn(
-                        "relative flex cursor-pointer select-none items-center justify-between rounded-lg px-2.5 py-2 text-sm outline-none transition-colors",
+                        "relative flex cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2 text-sm outline-none transition-colors",
                         isSelected
                           ? "bg-indigo-50/80 text-[#1e3a8a]"
                           : "hover:bg-slate-100 text-slate-900 aria-selected:bg-slate-100",
                       )}
                     >
-                      <div className="flex items-center min-w-0 flex-1">
-                        <Check
+                      <div className="min-w-0 flex-1 text-left py-0.5">
+                        <div
                           className={cn(
-                            "mr-2 h-4 w-4 size-4 shrink-0 text-[#1e3a8a]",
-                            isSelected ? "opacity-100" : "opacity-0",
+                            "font-medium leading-snug whitespace-normal break-words",
+                            isSelected ? "font-bold text-[#1e3a8a]" : "text-slate-900",
                           )}
-                        />
-                        <div className="min-w-0 flex-1 text-left py-0.5">
-                          <div
-                            className={cn(
-                              "font-medium leading-snug whitespace-normal break-words",
-                              isSelected ? "font-bold text-[#1e3a8a]" : "text-slate-900",
-                            )}
-                          >
-                            {item.label}
+                        >
+                          {item.label}
+                        </div>
+                        {item.subLabel && (
+                          <div className="text-xs text-slate-500 leading-tight mt-0.5 whitespace-normal break-words">
+                            {item.subLabel}
                           </div>
-                          {item.subLabel && (
-                            <div className="text-xs text-slate-500 leading-tight mt-0.5 whitespace-normal break-words">
-                              {item.subLabel}
-                            </div>
+                        )}
+                      </div>
+                      {(item.badgeText || isSelected) && (
+                        <div className="ml-2 flex items-center gap-1.5 shrink-0">
+                          {item.badgeText && (
+                            <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                              {item.badgeText}
+                            </span>
+                          )}
+                          {isSelected && (
+                            <Check className="h-4 w-4 size-4 text-[#1e3a8a]" />
                           )}
                         </div>
-                      </div>
-                      {item.badgeText && (
-                        <span className="ml-2 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 shrink-0">
-                          {item.badgeText}
-                        </span>
                       )}
                     </Command.Item>
                   );

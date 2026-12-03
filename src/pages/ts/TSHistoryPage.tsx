@@ -9,6 +9,7 @@ import { ModuleFilterBar, FilterField } from '../../components/ui/ModuleFilterBa
 import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/StatusBadge';
 import { DropSearch } from '../../components/ui/DropSearch';
 import { RequestDetailsModal } from '../../components/ui/RequestDetailsModal';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { MaterialRequest } from '../../types';
 
 export const TSHistoryPage: React.FC = () => {
@@ -118,20 +119,19 @@ export const TSHistoryPage: React.FC = () => {
     },
     {
       key: 'actions',
-      header: t('col.details'),
+      header: t('col.actions'),
       align: 'right',
-      width: '110px',
+      width: '76px',
+      minWidth: '72px',
       wrapText: false,
       render: (row) => (
-        <button
-          type="button"
-          aria-label={`View details for ${row.id}`}
+        <ActionIconButton
+          icon={<Eye className="w-4 h-4" />}
+          label={t('col.details')}
+          ariaLabel={`View details for ${row.id}`}
+          variant="indigo"
           onClick={() => setSelectedRequest(row)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer"
-        >
-          <Eye className="w-3.5 h-3.5" />
-          <span>{t('col.details')}</span>
-        </button>
+        />
       ),
     },
   ];

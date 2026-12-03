@@ -19,6 +19,7 @@ import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
 import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/StatusBadge';
 import { FormTextarea } from '../../components/ui/FormFields';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { MaterialRequest } from '../../types';
 
 export const TSVerificationQueuePage: React.FC<{ isDashboardView?: boolean }> = ({
@@ -191,19 +192,19 @@ export const TSVerificationQueuePage: React.FC<{ isDashboardView?: boolean }> = 
     },
     {
       key: 'actions',
-      header: t('col.verificationAction'),
+      header: t('col.actions'),
       align: 'right',
-      width: '160px',
+      width: '76px',
+      minWidth: '72px',
       wrapText: false,
       render: (row) => (
-        <button
-          type="button"
+        <ActionIconButton
+          icon={<ClipboardCheck className="w-4 h-4" />}
+          label={t('ts.reviewRequest')}
+          ariaLabel={`${t('ts.reviewRequest')} ${row.id}`}
+          variant="primary"
           onClick={() => openReviewModal(row)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#1e3a8a] hover:bg-[#172554] shadow-2xs transition-colors cursor-pointer"
-        >
-          <ClipboardCheck className="w-3.5 h-3.5" />
-          <span>{t('ts.reviewRequest')}</span>
-        </button>
+        />
       ),
     },
   ];

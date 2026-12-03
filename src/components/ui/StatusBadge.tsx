@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { normalizeLegacyItemType } from '../../utils/storeLogic';
 import {
   RequestStatus,
   PurchaseOrderStatus,
@@ -61,13 +62,13 @@ const STATUS_CONFIG: Record<
     border: 'border-teal-200',
   },
   PRINTED_AWAITING_AVAK_JAVAK: {
-    label: 'Printed • Awaiting Avak/Javak',
+    label: 'Printed • Awaiting Jawak',
     bg: 'bg-purple-50',
     text: 'text-purple-800',
     border: 'border-purple-200',
   },
   AWAITING_AVAK_JAVAK: {
-    label: 'Awaiting Avak/Javak',
+    label: 'Awaiting Jawak',
     bg: 'bg-purple-50',
     text: 'text-purple-800',
     border: 'border-purple-200',
@@ -110,14 +111,14 @@ const STATUS_CONFIG: Record<
   },
 
   // Item Types
-  TRADE: {
-    label: 'TRADE',
+  TENDER: {
+    label: 'TENDER',
     bg: 'bg-indigo-50',
     text: 'text-indigo-800',
     border: 'border-indigo-200',
   },
-  NON_TRADE: {
-    label: 'NON-TRADE',
+  NON_TENDER: {
+    label: 'NON-TENDER',
     bg: 'bg-amber-50',
     text: 'text-amber-800',
     border: 'border-amber-200',
@@ -192,16 +193,17 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   className = '',
 }) => {
   const { language, t } = useLanguage();
-  const cfg = STATUS_CONFIG[status] || {
-    label: status.replace(/_/g, ' '),
+  const resolvedStatus = normalizeLegacyItemType(status) ?? status;
+  const cfg = STATUS_CONFIG[resolvedStatus] || {
+    label: resolvedStatus.replace(/_/g, ' '),
     bg: 'bg-slate-100',
     text: 'text-slate-700',
     border: 'border-slate-200',
   };
 
-  const statusKey = `status.${status}`;
-  const auditKey = `audit.${status}`;
-  const itemTypeKey = `itemType.${status}`;
+  const statusKey = `status.${resolvedStatus}`;
+  const auditKey = `audit.${resolvedStatus}`;
+  const itemTypeKey = `itemType.${resolvedStatus}`;
   const displayLabel =
     language === 'hi'
       ? t(statusKey) !== statusKey
@@ -234,33 +236,36 @@ export interface RequestItemsSummaryCellProps {
 export const RequestItemsSummaryCell: React.FC<RequestItemsSummaryCellProps> = ({
   items = [],
 }) => {
-  const tradeCount = items.filter((i) => i.itemType === 'TRADE').length;
-  const nonTradeCount = items.filter(
-    (i) => i.itemType === 'NON-TRADE' || i.itemType === 'NON_TRADE'
+  const { language } = useLanguage();
+  const tenderCount = items.filter(
+    (i) => normalizeLegacyItemType(i.itemType) === 'TENDER'
+  ).length;
+  const nonTenderCount = items.filter(
+    (i) => normalizeLegacyItemType(i.itemType) === 'NON_TENDER'
   ).length;
 
-  if (tradeCount === 0 && nonTradeCount === 0) {
+  if (tenderCount === 0 && nonTenderCount === 0) {
     return <span className="text-slate-400 font-mono text-xs">0 Items</span>;
   }
 
   return (
     <div className="flex flex-col gap-1 text-xs">
-      {tradeCount > 0 && (
-        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 text-[#1e3a8a] border border-indigo-200">
-            TRADE
+      {tenderCount > 0 && (
+        <span className="font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 text-[#1e3a8a] border border-indigo-200 whitespace-nowrap shrink-0">
+            {language === 'hi' ? 'निविदा' : 'TENDER'}
           </span>
           <span className="text-slate-400">-</span>
-          <span className="font-mono font-bold text-slate-900">{tradeCount}</span>
+          <span className="font-mono font-bold text-slate-900">{tenderCount}</span>
         </span>
       )}
-      {nonTradeCount > 0 && (
-        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200">
-            NON-TRADE
+      {nonTenderCount > 0 && (
+        <span className="font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
+            {language === 'hi' ? 'गैर-निविदा' : 'NON-TENDER'}
           </span>
           <span className="text-slate-400">-</span>
-          <span className="font-mono font-bold text-slate-900">{nonTradeCount}</span>
+          <span className="font-mono font-bold text-slate-900">{nonTenderCount}</span>
         </span>
       )}
     </div>

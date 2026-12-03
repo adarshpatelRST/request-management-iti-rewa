@@ -16,6 +16,7 @@ import { DataTable, DataTableColumn } from '../../components/ui/DataTable';
 import { FormInput } from '../../components/ui/FormFields';
 import { DropSearch } from '../../components/ui/DropSearch';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
+import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { CatalogItem } from '../../types';
 
 interface StoreInventoryLedgerPageProps {
@@ -248,16 +249,17 @@ export const StoreInventoryLedgerPage: React.FC<
             header: t('col.actions'),
             accessor: (c: CatalogItem) => c.id,
             align: 'right' as const,
+            width: '76px',
+            minWidth: '72px',
+            wrapText: false,
             cell: (c: CatalogItem) => (
-              <button
-                type="button"
-                aria-label={`Adjust stock for ${c.name}`}
+              <ActionIconButton
+                icon={<SlidersHorizontal className="w-4 h-4" />}
+                label={language === 'hi' ? 'समायोजित करें' : 'Adjust Stock'}
+                ariaLabel={`Adjust stock for ${c.name}`}
+                variant="indigo"
                 onClick={() => openAdjustModal(c)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#1e3a8a] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>{language === 'hi' ? 'समायोजित करें' : 'Adjust Stock'}</span>
-              </button>
+              />
             ),
           },
         ]
@@ -283,8 +285,8 @@ export const StoreInventoryLedgerPage: React.FC<
         }
         subtitle={
           language === 'hi'
-            ? 'वास्तविक समय ट्रेड सामग्री शेष, न्यूनतम सीमा चेतावनियां एवं भौतिक स्टॉक मिलान।'
-            : 'Real-time Trade catalog balances, minimum threshold alerts, and physical stock reconciliation.'
+            ? 'वास्तविक समय निविदा सामग्री शेष, न्यूनतम सीमा चेतावनियां एवं भौतिक स्टॉक मिलान।'
+            : 'Real-time Tender catalog balances, minimum threshold alerts, and physical stock reconciliation.'
         }
         actions={
           !readOnly ? (
@@ -362,10 +364,10 @@ export const StoreInventoryLedgerPage: React.FC<
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 gap-2">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <SlidersHorizontal className="w-5 h-5 text-teal-400 shrink-0" />
-                <h2 id="adjust-stock-modal-title" className="text-sm font-bold truncate">
+                <SlidersHorizontal className="w-5 h-5 text-[#1e3a8a] shrink-0" />
+                <h2 id="adjust-stock-modal-title" className="text-sm font-bold text-slate-900 truncate">
                   {editingItem
                     ? (language === 'hi'
                         ? `स्टॉक समायोजित करें — ${editingItem.code}`
@@ -376,12 +378,12 @@ export const StoreInventoryLedgerPage: React.FC<
                 </h2>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <VoiceTypeToggle size="xs" variant="dark" />
+                <VoiceTypeToggle size="xs" variant="light" />
                 <button
                   type="button"
                   aria-label="Close Stock Modal"
                   onClick={() => setModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
