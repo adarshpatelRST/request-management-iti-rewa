@@ -167,10 +167,6 @@ export const TRANSLATIONS: TranslationDictionary = {
     en: 'Users & Hierarchy Mapping',
     hi: 'उपयोगकर्ता एवं पदानुक्रम',
   },
-  'nav.admin.awakMapping': {
-    en: 'TO & Awak Mapping',
-    hi: 'टी.ओ. एवं आवक मैपिंग',
-  },
   'nav.admin.audit': {
     en: 'Audit Trails',
     hi: 'ऑडिट लॉग्स',

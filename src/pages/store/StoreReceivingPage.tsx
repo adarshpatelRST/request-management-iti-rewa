@@ -56,7 +56,7 @@ export const StoreReceivingPage: React.FC = () => {
     const defaultMap: Record<string, string> = {};
     for (const cItem of po.consolidatedItems) {
       const balance = Math.max(0, cItem.orderedQty - cItem.receivedQty);
-      defaultMap[cItem.itemName] = String(balance);
+      defaultMap[cItem.id] = String(balance);
     }
     setReceivedNowMap(defaultMap);
   };
@@ -64,10 +64,14 @@ export const StoreReceivingPage: React.FC = () => {
   // Live FIFO Allocation Preview inside the modal
   const liveFifoPreview = useMemo(() => {
     if (!selectedPo) return null;
-    const incomingList = Object.entries(receivedNowMap)
-      .map(([itemName, qtyStr]) => ({
-        itemName,
-        qty: Number.parseInt(qtyStr || '0', 10) || 0,
+    const incomingList = selectedPo.consolidatedItems
+      .map((cItem) => ({
+        itemName: cItem.itemName,
+        qty: Number.parseInt(receivedNowMap[cItem.id] || '0', 10) || 0,
+        specifications:
+          cItem.itemType === 'NON_TENDER'
+            ? cItem.specifications || ''
+            : undefined,
       }))
       .filter(({ qty }) => qty > 0);
 
@@ -101,7 +105,7 @@ export const StoreReceivingPage: React.FC = () => {
 
     // Validate 0 <= qty <= Ordered Qty
     for (const cItem of selectedPo.consolidatedItems) {
-      const val = Number.parseInt(receivedNowMap[cItem.itemName] || '0', 10);
+      const val = Number.parseInt(receivedNowMap[cItem.id] || '0', 10);
       if (Number.isNaN(val) || val < 0 || val > cItem.orderedQty) {
         setItemsError(
           language === 'hi'
@@ -113,10 +117,15 @@ export const StoreReceivingPage: React.FC = () => {
       }
     }
 
-    const incomingItems = Object.entries(receivedNowMap)
-      .map(([itemName, qtyStr]) => ({
-        itemName,
-        qty: Number.parseInt(qtyStr || '0', 10) || 0,
+    const incomingItems = selectedPo.consolidatedItems
+      .map((cItem) => ({
+        itemName: cItem.itemName,
+        qty: Number.parseInt(receivedNowMap[cItem.id] || '0', 10) || 0,
+        consolidatedItemId: cItem.id,
+        specifications:
+          cItem.itemType === 'NON_TENDER'
+            ? cItem.specifications || ''
+            : undefined,
       }))
       .filter(({ qty }) => qty > 0);
 
@@ -378,7 +387,7 @@ export const StoreReceivingPage: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {selectedPo.consolidatedItems.map((cItem) => {
-                        const val = receivedNowMap[cItem.itemName] ?? '0';
+                        const val = receivedNowMap[cItem.id] ?? '0';
                         return (
                           <tr key={cItem.id}>
                             <td className="px-3 py-2.5">
@@ -388,6 +397,11 @@ export const StoreReceivingPage: React.FC = () => {
                                   {cItem.itemName}
                                 </span>
                               </div>
+                              {cItem.itemType === 'NON_TENDER' && cItem.specifications && (
+                                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 break-words">
+                                  {cItem.specifications}
+                                </p>
+                              )}
                             </td>
                             <td className="px-3 py-2.5 text-right font-mono">
                               {cItem.orderedQty} {cItem.unit}
@@ -396,7 +410,11 @@ export const StoreReceivingPage: React.FC = () => {
                               <input
                                 type="text"
                                 inputMode="numeric"
-                                aria-label={`Actual Received Now for ${cItem.itemName}`}
+                                aria-label={`Actual Received Now for ${cItem.itemName}${
+                                  cItem.itemType === 'NON_TENDER' && cItem.specifications
+                                    ? ` (${cItem.specifications})`
+                                    : ''
+                                }`}
                                 value={val}
                                 onChange={(e) => {
                                   const raw = e.target.value;
@@ -404,15 +422,15 @@ export const StoreReceivingPage: React.FC = () => {
                                   const normalized = raw.replace(/^0+(?=\d)/, '');
                                   setReceivedNowMap((prev) => ({
                                     ...prev,
-                                    [cItem.itemName]: normalized,
+                                    [cItem.id]: normalized,
                                   }));
                                   if (itemsError) setItemsError('');
                                 }}
                                 onBlur={() => {
-                                  if ((receivedNowMap[cItem.itemName] ?? '') === '') {
+                                  if ((receivedNowMap[cItem.id] ?? '') === '') {
                                     setReceivedNowMap((prev) => ({
                                       ...prev,
-                                      [cItem.itemName]: '0',
+                                      [cItem.id]: '0',
                                     }));
                                   }
                                 }}
@@ -457,13 +475,13 @@ export const StoreReceivingPage: React.FC = () => {
                   </p>
                 ) : (
                   <div className="space-y-2 max-h-[206px] overflow-y-auto pr-1">
-                    {liveFifoPreview.allocations.map((alloc) => {
+                    {liveFifoPreview.allocations.map((alloc, idx) => {
                       const updatedReq = liveFifoPreview.updatedRequests.find(
                         (r) => r.id === alloc.requestId
                       );
                       return (
                         <div
-                          key={`${alloc.requestId}-${alloc.itemName}`}
+                          key={`${alloc.requestId}-${alloc.itemName}-${idx}`}
                           className="p-3 rounded-lg bg-white border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex items-center gap-2">

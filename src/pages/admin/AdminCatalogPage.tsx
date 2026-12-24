@@ -142,6 +142,19 @@ export const AdminCatalogPage: React.FC = () => {
         language === 'hi'
           ? 'सामग्री का नाम 50 अक्षरों से अधिक नहीं हो सकता'
           : 'Item Name cannot exceed 50 characters';
+    } else {
+      const normalizedName = trimmedName.toLowerCase();
+      const isDuplicateName = catalogItems.some(
+        (c) =>
+          (!editingItem || c.id !== editingItem.id) &&
+          c.name.trim().toLowerCase() === normalizedName
+      );
+      if (isDuplicateName) {
+        errors.name =
+          language === 'hi'
+            ? `सामग्री का नाम '${trimmedName}' पहले से मौजूद है। कृपया अद्वितीय नाम दर्ज करें।`
+            : `Item Name '${trimmedName}' already exists. Please enter a unique name.`;
+      }
     }
 
     if (!trimmedUnit) {

@@ -1345,7 +1345,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (
       poId: string,
       challanNumber: string,
-      itemsReceived: { itemName: string; qty: number }[],
+      itemsReceived: {
+        itemName: string;
+        qty: number;
+        consolidatedItemId?: string;
+        specifications?: string;
+      }[],
       vendorName?: string,
       remarks?: string,
       deliveryDate?: string
@@ -1383,9 +1388,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // Update PO consolidated items receivedQty and status
       const updatedConsolidated = po.consolidatedItems.map((cItem) => {
-        const inc = validItems.find(
-          (v) => v.itemName.trim().toLowerCase() === cItem.itemName.trim().toLowerCase()
-        );
+        const inc = validItems.find((v) => {
+          if (v.consolidatedItemId) {
+            return v.consolidatedItemId === cItem.id;
+          }
+          const nameMatches =
+            v.itemName.trim().toLowerCase() === cItem.itemName.trim().toLowerCase();
+          if (!nameMatches) return false;
+          if (cItem.itemType === 'NON_TENDER' && v.specifications !== undefined) {
+            return (
+              (cItem.specifications || '').trim().toLowerCase() ===
+              v.specifications.trim().toLowerCase()
+            );
+          }
+          return true;
+        });
         if (!inc) return cItem;
         return {
           ...cItem,
@@ -1579,12 +1596,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       }
 
-      if (payload.role === 'TO' && payload.awakNumber?.trim()) {
-        const duplicateAwak = findDuplicateAwakHolder(users, payload.awakNumber);
+      if (payload.role === 'TO') {
+        const trimmedAwak = (payload.awakNumber || '').trim();
+        if (!trimmedAwak) {
+          return {
+            success: false,
+            error: 'Awak (Inward) Number is required for Training Officer (TO).',
+          };
+        }
+        const duplicateAwak = findDuplicateAwakHolder(users, trimmedAwak);
         if (duplicateAwak) {
           return {
             success: false,
-            error: `Awak (Inward) Number "${payload.awakNumber.trim()}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
+            error: `Awak (Inward) Number "${trimmedAwak}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
           };
         }
       }
@@ -1626,6 +1650,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           role: newUser.role,
           department: newUser.department,
           assignedTsId: newUser.assignedTsId || null,
+          awakNumber: newUser.awakNumber || null,
         },
       });
 
@@ -1679,12 +1704,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : existingUser.awakNumber
           : undefined;
 
-      if (payload.role === 'TO' && nextAwakNumber?.trim()) {
-        const duplicateAwak = findDuplicateAwakHolder(users, nextAwakNumber, userId);
+      if (payload.role === 'TO') {
+        const trimmedAwak = (nextAwakNumber || '').trim();
+        if (!trimmedAwak) {
+          return {
+            success: false,
+            error: 'Awak (Inward) Number is required for Training Officer (TO).',
+          };
+        }
+        const duplicateAwak = findDuplicateAwakHolder(users, trimmedAwak, userId);
         if (duplicateAwak) {
           return {
             success: false,
-            error: `Awak (Inward) Number "${nextAwakNumber.trim()}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
+            error: `Awak (Inward) Number "${trimmedAwak}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
           };
         }
       }
@@ -1723,12 +1755,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           role: existingUser.role,
           department: existingUser.department,
           assignedTsId: existingUser.assignedTsId || null,
+          awakNumber: existingUser.awakNumber || null,
         },
         newData: {
           name: updatedUser.name,
           role: updatedUser.role,
           department: updatedUser.department,
           assignedTsId: updatedUser.assignedTsId || null,
+          awakNumber: updatedUser.awakNumber || null,
         },
       });
 
@@ -1782,68 +1816,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [currentUser, users, recordAuditLog]
   );
 
-  const updateToAwakNumber = useCallback(
-    (toUserId: string, awakNumber: string) => {
-      const actor = currentUser || users.find((u) => u.role === 'ADMIN')!;
-      const toUser = users.find((u) => u.id === toUserId && u.role === 'TO');
-      if (!toUser) {
-        return { success: false, error: 'Training Officer not found.' };
-      }
-
-      const trimmedAwak = awakNumber.trim();
-      if (!trimmedAwak) {
-        return { success: false, error: 'Awak number cannot be empty.' };
-      }
-
-      const duplicateAwak = findDuplicateAwakHolder(users, trimmedAwak, toUserId);
-      if (duplicateAwak) {
-        return {
-          success: false,
-          error: `Awak (Inward) Number "${trimmedAwak}" is already assigned to ${duplicateAwak.name} (${duplicateAwak.department}). Awak numbers must be unique.`,
-        };
-      }
-
-      const oldAwak = toUser.awakNumber || '';
-
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === toUserId ? { ...u, awakNumber: trimmedAwak } : u
-        )
-      );
-
-      if (currentUser?.id === toUserId) {
-        setCurrentUser((prev) =>
-          prev ? { ...prev, awakNumber: trimmedAwak } : null
-        );
-      }
-
-      recordAuditLog({
-        actionType: 'ADMIN_CONFIG_CHANGE',
-        entityType: 'USER_MAPPING',
-        entityId: toUserId,
-        actorId: actor.id,
-        actorName: actor.name,
-        actorRole: actor.role,
-        summary: `Updated Awak (Inward) Number for TO ${toUser.name} (${toUser.department}): ${
-          oldAwak || 'None'
-        } -> ${trimmedAwak}`,
-        oldData: {
-          toId: toUserId,
-          toName: toUser.name,
-          awakNumber: oldAwak || null,
-        },
-        newData: {
-          toId: toUserId,
-          toName: toUser.name,
-          awakNumber: trimmedAwak,
-        },
-      });
-
-      return { success: true };
-    },
-    [currentUser, users, recordAuditLog]
-  );
-
   return (
     <StoreContext.Provider
       value={{
@@ -1878,7 +1850,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createUser,
         updateUser,
         updateToTsMapping,
-        updateToAwakNumber,
         recordAuditLog,
       }}
     >

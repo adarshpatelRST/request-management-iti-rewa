@@ -196,7 +196,8 @@ export const TORaiseRequestPage: React.FC = () => {
         if (isOther) {
           return (
             item.itemType === 'NON_TENDER' &&
-            item.itemName.trim().toLowerCase() === builderCustomName.trim().toLowerCase()
+            item.itemName.trim().toLowerCase() === builderCustomName.trim().toLowerCase() &&
+            (item.specifications || '').trim().toLowerCase() === trimmedSpecs.toLowerCase()
           );
         }
         return (
@@ -217,7 +218,7 @@ export const TORaiseRequestPage: React.FC = () => {
                 ? {
                     ...item,
                     requestedQty: combinedQty,
-                    specifications: trimmedSpecs || target.specifications,
+                    specifications: target.specifications || trimmedSpecs,
                   }
                 : item
             )
@@ -239,12 +240,13 @@ export const TORaiseRequestPage: React.FC = () => {
       }
       setEditingItemId(null);
     } else {
-      // Adding a new item: check if item with same name / catalog id already exists
+      // Adding a new item: check if item with same name / catalog id (+ specs for NON_TENDER) already exists
       const existingIndex = addedItems.findIndex((item) => {
         if (isOther) {
           return (
             item.itemType === 'NON_TENDER' &&
-            item.itemName.trim().toLowerCase() === builderCustomName.trim().toLowerCase()
+            item.itemName.trim().toLowerCase() === builderCustomName.trim().toLowerCase() &&
+            (item.specifications || '').trim().toLowerCase() === trimmedSpecs.toLowerCase()
           );
         }
         return (
@@ -262,7 +264,7 @@ export const TORaiseRequestPage: React.FC = () => {
               ? {
                   ...item,
                   requestedQty: combinedQty,
-                  specifications: trimmedSpecs || item.specifications,
+                  specifications: existing.specifications || trimmedSpecs,
                 }
               : item
           )

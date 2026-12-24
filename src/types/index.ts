@@ -165,6 +165,8 @@ export interface ConsolidatedPOItem {
 export interface ChallanItemReceived {
   itemName: string;
   catalogItemId?: string | null;
+  consolidatedItemId?: string;
+  specifications?: string;
   qty: number;
 }
 
@@ -320,7 +322,12 @@ export interface StoreContextType {
   receiveChallanWithFIFO: (
     poId: string,
     challanNumber: string,
-    itemsReceived: { itemName: string; qty: number }[],
+    itemsReceived: {
+      itemName: string;
+      qty: number;
+      consolidatedItemId?: string;
+      specifications?: string;
+    }[],
     vendorName?: string,
     remarks?: string,
     deliveryDate?: string
@@ -331,6 +338,5 @@ export interface StoreContextType {
   updateUser: (userId: string, payload: UpdateUserPayload) => { success: boolean; error?: string; user?: User };
   upsertCatalogItem: (item: Omit<CatalogItem, 'id'> & { id?: string }) => CatalogItem;
   updateToTsMapping: (toUserId: string, newTsUserId: string) => void;
-  updateToAwakNumber: (toUserId: string, awakNumber: string) => { success: boolean; error?: string };
   recordAuditLog: (entry: Omit<AuditLogEntry, 'id' | 'timestamp'>) => void;
 }

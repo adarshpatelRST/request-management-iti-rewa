@@ -76,8 +76,10 @@ export function normalizeLegacyItemType(
 
 /**
  * Builds the consolidation key for an item:
- * - TENDER: groups by catalogItemId (or normalized itemName + unit), ignoring specifications.
- * - NON_TENDER: groups only when trimmed Item Name and Technical Specifications match exactly (+ unit).
+ * - TENDER: groups strictly case-insensitively by trimmed Item Name
+ *   (ignoring catalogItemId, specifications, and unit; keeping first-seen row's unit).
+ * - NON_TENDER: groups case-insensitively by trimmed Item Name and Technical Specifications
+ *   (ignoring unit, keeping the first-seen row's unit).
  */
 function getItemConsolidationKey(item: {
   itemType: ItemType;
@@ -87,23 +89,20 @@ function getItemConsolidationKey(item: {
   specifications?: string;
 }): string {
   if (item.itemType === 'TENDER') {
-    if (item.catalogItemId) {
-      return `TENDER::CAT::${item.catalogItemId}`;
-    }
-    return `TENDER::NAME::${item.itemName.trim().toLowerCase()}::${item.unit
-      .trim()
-      .toLowerCase()}`;
+    return `TENDER::NAME::${item.itemName.trim().toLowerCase()}`;
   }
 
-  return `NON_TENDER::${item.itemName.trim()}::${(
+  return `NON_TENDER::${item.itemName.trim().toLowerCase()}::${(
     item.specifications || ''
-  ).trim()}::${item.unit.trim().toLowerCase()}`;
+  )
+    .trim()
+    .toLowerCase()}`;
 }
 
 /**
  * Consolidates multiple APPROVED_FOR_PURCHASE requests into unified line items.
- * TENDER items group by catalogItemId / item name; NON_TENDER items require exact
- * Item Name + Technical Specifications match.
+ * TENDER items group strictly case-insensitively by trimmed Item Name; NON_TENDER items group
+ * case-insensitively by trimmed Item Name + Technical Specifications (keeping first row's unit).
  * Optionally filters line items to a single ItemType ('TENDER' or 'NON_TENDER').
  */
 export function consolidateRequestsForPO(
@@ -176,7 +175,7 @@ export function consolidateRequestsForPO(
 export function computeFIFOAllocation(
   requests: MaterialRequest[],
   sourceRequestIds: string[],
-  itemsReceived: { itemName: string; qty: number }[],
+  itemsReceived: { itemName: string; qty: number; specifications?: string }[],
   itemTypeFilter?: ItemType
 ): {
   updatedRequests: MaterialRequest[];
@@ -213,9 +212,14 @@ export function computeFIFOAllocation(
         if (itemTypeFilter && reqItem.itemType !== itemTypeFilter) {
           continue;
         }
-        if (
-          reqItem.itemName.trim().toLowerCase() === incoming.itemName.trim().toLowerCase()
-        ) {
+        const nameMatches =
+          reqItem.itemName.trim().toLowerCase() === incoming.itemName.trim().toLowerCase();
+        const specsMatch =
+          reqItem.itemType !== 'NON_TENDER' ||
+          incoming.specifications === undefined ||
+          (reqItem.specifications || '').trim().toLowerCase() ===
+            incoming.specifications.trim().toLowerCase();
+        if (nameMatches && specsMatch) {
           const currentAllocated = reqItem.allocatedQty || 0;
           const needed = Math.max(0, reqItem.requestedQty - currentAllocated);
           if (needed > 0 && remainingToAllocate > 0) {
@@ -580,8 +584,9 @@ export interface PreviewLetterConsolidatedItem extends ConsolidatedPOItem {
 
 /**
  * Consolidates items for the Preview Letter Popup:
- * - TENDER: groups by catalogItemId / normalized item name (ignores specifications).
- * - NON_TENDER: groups only when trimmed Item Name and Technical Specifications match exactly.
+ * - TENDER: groups strictly case-insensitively by trimmed Item Name (ignores specifications & unit).
+ * - NON_TENDER: groups case-insensitively by trimmed Item Name and Technical Specifications
+ *   (ignoring unit, keeping the first-seen row's unit).
  */
 export function consolidateItemsForPreviewLetter(
   requests: MaterialRequest[],

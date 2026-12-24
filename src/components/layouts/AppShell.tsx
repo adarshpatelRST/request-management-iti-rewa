@@ -14,7 +14,6 @@ import {
   BookOpen,
   GitBranch,
   FileSearch,
-  FileSpreadsheet,
   PlusCircle,
   Truck,
   Check,
@@ -371,13 +370,6 @@ export const AppShell: React.FC = () => {
           labelKey: 'nav.admin.users',
           to: '/admin/users',
           icon: GitBranch,
-          roles: ['ADMIN'],
-        },
-        {
-          label: 'TO & Awak Mapping',
-          labelKey: 'nav.admin.awakMapping',
-          to: '/admin/awak-mapping',
-          icon: FileSpreadsheet,
           roles: ['ADMIN'],
         },
         {

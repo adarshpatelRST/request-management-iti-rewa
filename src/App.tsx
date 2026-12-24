@@ -34,7 +34,6 @@ import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminCatalogPage } from './pages/admin/AdminCatalogPage';
 import { AdminUsersHierarchyPage } from './pages/admin/AdminUsersHierarchyPage';
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
-import { AdminToAwakMappingPage } from './pages/admin/AdminToAwakMappingPage';
 import { getDefaultRouteForRole } from './utils/storeLogic';
 
 const RootRedirect: React.FC = () => {
@@ -145,7 +144,10 @@ export default function App() {
                   />
                   <Route path="/admin/catalog" element={<AdminCatalogPage />} />
                   <Route path="/admin/users" element={<AdminUsersHierarchyPage />} />
-                  <Route path="/admin/awak-mapping" element={<AdminToAwakMappingPage />} />
+                  <Route
+                    path="/admin/awak-mapping"
+                    element={<Navigate to="/admin/users" replace />}
+                  />
                   <Route
                     path="/admin/hierarchy"
                     element={<Navigate to="/admin/users" replace />}

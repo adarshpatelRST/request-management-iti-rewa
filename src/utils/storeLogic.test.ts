@@ -459,7 +459,7 @@ test('15-day billing cycle helpers classify 2nd-16th and 17th-1st windows accura
   assert.ok(cycles.some((c) => c.key === '2026-11-17_2026-12-01'));
 });
 
-test('consolidateItemsForPreviewLetter & consolidateRequestsForPO accumulate TENDER regardless of specs and accumulate NON_TENDER only on exact Item Name + Technical Specifications match', () => {
+test('consolidateItemsForPreviewLetter & consolidateRequestsForPO accumulate TENDER regardless of specs and accumulate NON_TENDER case-insensitively on Item Name + Technical Specifications keeping first row unit', () => {
   const mockReqs = [
     {
       ...SEED_REQUESTS[0],
@@ -532,10 +532,10 @@ test('consolidateItemsForPreviewLetter & consolidateRequestsForPO accumulate TEN
           itemName: 'Pen',
           itemType: 'NON_TENDER' as const,
           category: 'General',
-          unit: 'Nos',
+          unit: 'Packets',
           requestedQty: 2,
           allocatedQty: 0,
-          specifications: 'black',
+          specifications: 'Black',
         },
       ],
     },
@@ -555,12 +555,13 @@ test('consolidateItemsForPreviewLetter & consolidateRequestsForPO accumulate TEN
     ['REQ-T-1', 'REQ-T-2'],
     'NON_TENDER'
   );
-  assert.equal(previewNonTender.length, 3);
+  assert.equal(previewNonTender.length, 2);
   const blackPen = previewNonTender.find(
     (i) => i.itemName === 'pen' && i.specifications === 'black'
   );
   assert.ok(blackPen);
-  assert.equal(blackPen.orderedQty, 10);
+  assert.equal(blackPen.orderedQty, 12); // 5 ('pen'/'black'/'Nos') + 5 ('pen'/'black'/'Nos') + 2 ('Pen'/'Black'/'Packets')
+  assert.equal(blackPen.unit, 'Nos'); // Keeps first row's unit
 
   const otherSpecPen = previewNonTender.find(
     (i) => i.itemName === 'pen' && i.specifications === 'ghjkjhgvhj'
@@ -568,17 +569,235 @@ test('consolidateItemsForPreviewLetter & consolidateRequestsForPO accumulate TEN
   assert.ok(otherSpecPen);
   assert.equal(otherSpecPen.orderedQty, 5);
 
-  const capitalPen = previewNonTender.find((i) => i.itemName === 'Pen');
-  assert.ok(capitalPen);
-  assert.equal(capitalPen.orderedQty, 2);
-
   // PO consolidation matches preview grouping 1-to-1
   const poNonTender = consolidateRequestsForPO(
     mockReqs,
     ['REQ-T-1', 'REQ-T-2'],
     'NON_TENDER'
   );
-  assert.equal(poNonTender.length, 3);
+  assert.equal(poNonTender.length, 2);
+  assert.equal(poNonTender[0].orderedQty, 12);
+  assert.equal(poNonTender[0].unit, 'Nos');
+
+  // Regression check: NON_TENDER items matching name + specs across different free-text units (Nos, packet, packect)
+  const mixedUnitReqs = [
+    {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-MU-1',
+      items: [
+        {
+          id: 'ri-mu-1',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 1,
+          allocatedQty: 0,
+          specifications: 'Eaque dolor deserunt autem dolores ea dolor nulla debitis ve',
+        },
+        {
+          id: 'ri-mu-2',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 4,
+          allocatedQty: 0,
+          specifications: 'let me know if you want the Settings tab statuses updated.',
+        },
+        {
+          id: 'ri-mu-3',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'packet',
+          requestedQty: 1,
+          allocatedQty: 0,
+          specifications: 'let me know if you want the Settings tab statuses updated.',
+        },
+        {
+          id: 'ri-mu-4',
+          catalogItemId: null,
+          itemName: 'Tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'packect',
+          requestedQty: 1,
+          allocatedQty: 0,
+          specifications: 'Let me know if you want the Settings tab statuses updated.',
+        },
+        {
+          id: 'ri-mu-5',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 1,
+          allocatedQty: 0,
+          specifications: 'In repudiandaedf adipisci tempor aliqua Doloribus sed fugiat',
+        },
+        {
+          id: 'ri-mu-6',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'packet',
+          requestedQty: 1,
+          allocatedQty: 0,
+          specifications: 'In repudiandaedf adipisci tempor aliqua Doloribus sed fugiat',
+        },
+      ],
+    },
+  ];
+
+  const mixedUnitPreview = consolidateItemsForPreviewLetter(
+    mixedUnitReqs,
+    ['REQ-MU-1'],
+    'NON_TENDER'
+  );
+  assert.equal(mixedUnitPreview.length, 3);
+  assert.equal(mixedUnitPreview[0].orderedQty, 1);
+  assert.equal(mixedUnitPreview[0].unit, 'Nos');
+  assert.equal(mixedUnitPreview[1].orderedQty, 6); // 4 Nos + 1 packet + 1 packect
+  assert.equal(mixedUnitPreview[1].unit, 'Nos');
+  assert.equal(mixedUnitPreview[1].itemName, 'tea');
+  assert.equal(mixedUnitPreview[2].orderedQty, 2); // 1 Nos + 1 packet
+  assert.equal(mixedUnitPreview[2].unit, 'Nos');
+
+  const mixedUnitPo = consolidateRequestsForPO(
+    mixedUnitReqs,
+    ['REQ-MU-1'],
+    'NON_TENDER'
+  );
+  assert.equal(mixedUnitPo.length, 3);
+  assert.equal(mixedUnitPo[1].orderedQty, 6);
+  assert.equal(mixedUnitPo[1].unit, 'Nos');
+  assert.equal(mixedUnitPo[2].orderedQty, 2);
+  assert.equal(mixedUnitPo[2].unit, 'Nos');
+
+  // TENDER items accumulate strictly case-insensitively on Item Name (ignoring catalogItemId, unit, specs)
+  const tenderSameNameReqs = [
+    {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-TN-1',
+      items: [
+        {
+          id: 'ri-tn-1',
+          catalogItemId: 'ELC-101',
+          itemName: 'LED Tube Light 20W',
+          itemType: 'TENDER' as const,
+          category: 'Electrician',
+          unit: 'Nos',
+          requestedQty: 3,
+          allocatedQty: 0,
+          specifications: 'spec A',
+        },
+        {
+          id: 'ri-tn-2',
+          catalogItemId: null,
+          itemName: 'led tube light 20w',
+          itemType: 'TENDER' as const,
+          category: 'Electrician',
+          unit: 'Boxes',
+          requestedQty: 2,
+          allocatedQty: 0,
+          specifications: 'spec B',
+        },
+        {
+          id: 'ri-tn-3',
+          catalogItemId: 'ELC-999',
+          itemName: 'LED Tube Light 20W ',
+          itemType: 'TENDER' as const,
+          category: 'Electrician',
+          unit: 'Sets',
+          requestedQty: 4,
+          allocatedQty: 0,
+          specifications: 'spec C',
+        },
+      ],
+    },
+  ];
+  const tenderByNamePreview = consolidateItemsForPreviewLetter(
+    tenderSameNameReqs,
+    ['REQ-TN-1'],
+    'TENDER'
+  );
+  assert.equal(tenderByNamePreview.length, 1);
+  assert.equal(tenderByNamePreview[0].orderedQty, 9);
+  assert.equal(tenderByNamePreview[0].unit, 'Nos');
+
+  const tenderByNamePo = consolidateRequestsForPO(
+    tenderSameNameReqs,
+    ['REQ-TN-1'],
+    'TENDER'
+  );
+  assert.equal(tenderByNamePo.length, 1);
+  assert.equal(tenderByNamePo[0].orderedQty, 9);
+  assert.equal(tenderByNamePo[0].unit, 'Nos');
+
+  // NON_TENDER FIFO isolates allocations by itemName + specifications (case-insensitive)
+  const specFifoReqs = [
+    {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-SF-1',
+      status: 'PURCHASE_IN_PROGRESS' as const,
+      createdAt: '2026-11-01T09:00:00Z',
+      items: [
+        {
+          id: 'ri-sf-1',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 1,
+          allocatedQty: 0,
+          specifications: 'Green Tea',
+        },
+      ],
+    },
+    {
+      ...SEED_REQUESTS[0],
+      id: 'REQ-SF-2',
+      status: 'PURCHASE_IN_PROGRESS' as const,
+      createdAt: '2026-11-02T09:00:00Z',
+      items: [
+        {
+          id: 'ri-sf-2',
+          catalogItemId: null,
+          itemName: 'tea',
+          itemType: 'NON_TENDER' as const,
+          category: 'General',
+          unit: 'Nos',
+          requestedQty: 4,
+          allocatedQty: 0,
+          specifications: 'Black Tea',
+        },
+      ],
+    },
+  ];
+  const specFifoRes = computeFIFOAllocation(
+    specFifoReqs,
+    ['REQ-SF-1', 'REQ-SF-2'],
+    [{ itemName: 'tea', qty: 4, specifications: 'black tea' }],
+    'NON_TENDER'
+  );
+  assert.equal(specFifoRes.allocations.length, 1);
+  assert.equal(specFifoRes.allocations[0].requestId, 'REQ-SF-2');
+  assert.equal(specFifoRes.allocations[0].allocatedQty, 4);
+  assert.equal(
+    specFifoRes.updatedRequests.find((r) => r.id === 'REQ-SF-1')?.status,
+    'PURCHASE_IN_PROGRESS'
+  );
+  assert.equal(
+    specFifoRes.updatedRequests.find((r) => r.id === 'REQ-SF-2')?.status,
+    'ITEM_RECEIVED_AT_STORE'
+  );
 });
 
 test('calculateTenderTableTotals computes line totals (qty * rate) and grand total accurately', () => {

@@ -13,6 +13,7 @@ import {
   KeyRound,
   Eye,
   EyeOff,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStore } from '../../context/StoreContext';
@@ -24,7 +25,7 @@ import { DropSearch, ComboboxItem } from '../../components/ui/DropSearch';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
 import { ActionIconButton } from '../../components/ui/ActionIconButton';
 import { User, UserRole, CreateUserPayload, UpdateUserPayload } from '../../types';
-import { validatePassword } from '../../utils/storeLogic';
+import { findDuplicateAwakHolder, validatePassword } from '../../utils/storeLogic';
 
 const ROLE_BADGE_STYLES: Record<UserRole, string> = {
   TO: 'bg-indigo-50 text-[#1e3a8a] border-indigo-200',
@@ -41,6 +42,7 @@ interface UserFieldErrors {
   password?: string;
   role?: string;
   assignedTsId?: string;
+  awakNumber?: string;
   department?: string;
 }
 
@@ -64,6 +66,7 @@ export const AdminUsersHierarchyPage: React.FC = () => {
   const [createRole, setCreateRole] = useState<UserRole>('TO');
   const [createDepartment, setCreateDepartment] = useState('');
   const [createAssignedTsId, setCreateAssignedTsId] = useState<string | null>(null);
+  const [createAwakNumber, setCreateAwakNumber] = useState('');
   const [createErrors, setCreateErrors] = useState<UserFieldErrors>({});
 
   // Edit Form State
@@ -73,6 +76,7 @@ export const AdminUsersHierarchyPage: React.FC = () => {
   const [editRole, setEditRole] = useState<UserRole>('TO');
   const [editDepartment, setEditDepartment] = useState('');
   const [editAssignedTsId, setEditAssignedTsId] = useState<string | null>(null);
+  const [editAwakNumber, setEditAwakNumber] = useState('');
   const [editErrors, setEditErrors] = useState<UserFieldErrors>({});
 
   // All available Training Superintendents
@@ -150,7 +154,8 @@ export const AdminUsersHierarchyPage: React.FC = () => {
         !q ||
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-        u.department.toLowerCase().includes(q);
+        u.department.toLowerCase().includes(q) ||
+        (u.awakNumber || '').toLowerCase().includes(q);
 
       const matchesRole = roleFilter === 'ALL' || u.role === roleFilter;
 
@@ -167,6 +172,7 @@ export const AdminUsersHierarchyPage: React.FC = () => {
     setCreateRole('TO');
     setCreateDepartment('');
     setCreateAssignedTsId(tsUsers[0]?.id || null);
+    setCreateAwakNumber('');
     setCreateErrors({});
     setCreateModalOpen(true);
   };
@@ -180,6 +186,7 @@ export const AdminUsersHierarchyPage: React.FC = () => {
     setEditRole(user.role);
     setEditDepartment(user.department);
     setEditAssignedTsId(user.assignedTsId || tsUsers[0]?.id || null);
+    setEditAwakNumber(user.awakNumber || '');
     setEditErrors({});
   };
 
@@ -216,6 +223,24 @@ export const AdminUsersHierarchyPage: React.FC = () => {
           : 'Please select an assigned Training Superintendent';
     }
 
+    const trimmedCreateAwak = createAwakNumber.trim();
+    if (createRole === 'TO') {
+      if (!trimmedCreateAwak) {
+        errors.awakNumber =
+          language === 'hi'
+            ? 'आवक (इनवर्ड) क्रमांक दर्ज करना अनिवार्य है।'
+            : 'Awak (Inward) Number is required.';
+      } else {
+        const duplicateHolder = findDuplicateAwakHolder(users, trimmedCreateAwak);
+        if (duplicateHolder) {
+          errors.awakNumber =
+            language === 'hi'
+              ? `आवक क्रमांक "${trimmedCreateAwak}" पहले से ${duplicateHolder.name} (${duplicateHolder.department}) को आवंटित है। आवक क्रमांक अद्वितीय होना अनिवार्य है।`
+              : `Awak (Inward) Number "${trimmedCreateAwak}" is already assigned to ${duplicateHolder.name} (${duplicateHolder.department}). Awak numbers must be unique.`;
+        }
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setCreateErrors(errors);
       return;
@@ -229,19 +254,25 @@ export const AdminUsersHierarchyPage: React.FC = () => {
       role: createRole,
       department: createDepartment.trim() || 'Electrician',
       assignedTsId: createRole === 'TO' ? createAssignedTsId || undefined : undefined,
+      awakNumber: createRole === 'TO' ? trimmedCreateAwak : undefined,
     };
 
     const result = createUser(payload);
     if (!result.success) {
-      const errorMsg =
-        result.error === 'An account with this institutional email already exists.'
-          ? (language === 'hi'
+      if (result.error?.toLowerCase().includes('awak')) {
+        setCreateErrors({ awakNumber: result.error });
+      } else {
+        const errLower = (result.error || '').toLowerCase();
+        const errorMsg =
+          errLower.includes('email') && errLower.includes('already exists')
+            ? language === 'hi'
               ? 'इस संस्थागत ईमेल से खाता पहले से मौजूद है।'
-              : result.error)
-          : (language === 'hi'
-              ? 'उपयोगकर्ता खाता बनाने में विफल।'
-              : (result.error || 'Failed to create user account.'));
-      setCreateErrors({ email: errorMsg });
+              : result.error
+            : language === 'hi'
+            ? result.error || 'उपयोगकर्ता खाता बनाने में विफल।'
+            : result.error || 'Failed to create user account.';
+        setCreateErrors({ email: errorMsg });
+      }
       return;
     }
 
@@ -300,6 +331,28 @@ export const AdminUsersHierarchyPage: React.FC = () => {
           : 'Please select an assigned Training Superintendent';
     }
 
+    const trimmedEditAwak = editAwakNumber.trim();
+    if (editRole === 'TO') {
+      if (!trimmedEditAwak) {
+        errors.awakNumber =
+          language === 'hi'
+            ? 'आवक (इनवर्ड) क्रमांक दर्ज करना अनिवार्य है।'
+            : 'Awak (Inward) Number is required.';
+      } else {
+        const duplicateHolder = findDuplicateAwakHolder(
+          users,
+          trimmedEditAwak,
+          editingUser.id
+        );
+        if (duplicateHolder) {
+          errors.awakNumber =
+            language === 'hi'
+              ? `आवक क्रमांक "${trimmedEditAwak}" पहले से ${duplicateHolder.name} (${duplicateHolder.department}) को आवंटित है। आवक क्रमांक अद्वितीय होना अनिवार्य है।`
+              : `Awak (Inward) Number "${trimmedEditAwak}" is already assigned to ${duplicateHolder.name} (${duplicateHolder.department}). Awak numbers must be unique.`;
+        }
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setEditErrors(errors);
       return;
@@ -312,16 +365,23 @@ export const AdminUsersHierarchyPage: React.FC = () => {
       role: editRole,
       department: editDepartment.trim() || editingUser.department || 'Electrician',
       assignedTsId: editRole === 'TO' ? editAssignedTsId || undefined : undefined,
+      awakNumber: editRole === 'TO' ? trimmedEditAwak : undefined,
     };
 
     const result = updateUser(editingUser.id, payload);
     if (!result.success) {
-      setEditErrors({
-        name:
-          language === 'hi'
-            ? 'उपयोगकर्ता प्रोफ़ाइल अद्यतन करने में विफल।'
-            : (result.error || 'Failed to update user profile.'),
-      });
+      if (result.error?.toLowerCase().includes('awak')) {
+        setEditErrors({ awakNumber: result.error });
+      } else if (result.error?.toLowerCase().includes('role')) {
+        setEditErrors({ role: result.error });
+      } else {
+        setEditErrors({
+          name:
+            language === 'hi'
+              ? result.error || 'उपयोगकर्ता प्रोफ़ाइल अद्यतन करने में विफल।'
+              : result.error || 'Failed to update user profile.',
+        });
+      }
       return;
     }
 
@@ -396,6 +456,27 @@ export const AdminUsersHierarchyPage: React.FC = () => {
       },
     },
     {
+      id: 'awakNumber',
+      header: language === 'hi' ? 'आवक (इनवर्ड) क्र.' : 'Awak (Inward) No.',
+      accessor: (u) => u.awakNumber || '',
+      sortable: true,
+      cell: (u) => {
+        if (u.role !== 'TO') {
+          return <span className="text-xs text-slate-400">—</span>;
+        }
+        return u.awakNumber?.trim() ? (
+          <span className="font-mono text-xs font-bold text-[#1e3a8a] bg-indigo-50 px-2.5 py-1 rounded border border-indigo-200 whitespace-nowrap">
+            {u.awakNumber}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+            <AlertCircle className="w-3 h-3" />
+            <span>{language === 'hi' ? 'निर्धारित नहीं' : 'Not Configured'}</span>
+          </span>
+        );
+      },
+    },
+    {
       id: 'actions',
       header: t('col.actions'),
       align: 'right',
@@ -445,13 +526,24 @@ export const AdminUsersHierarchyPage: React.FC = () => {
         }}
         hasActiveFilters={searchQuery.trim() !== '' || roleFilter !== 'ALL'}
       >
-        <FilterField label={language === 'hi' ? 'नाम / ईमेल / व्यवसाय खोजें' : 'Search Name / Email / Trade'} htmlFor="admin-search-users">
+        <FilterField
+          label={
+            language === 'hi'
+              ? 'नाम / ईमेल / व्यवसाय / आवक क्र. खोजें'
+              : 'Search Name / Email / Trade / Awak No.'
+          }
+          htmlFor="admin-search-users"
+        >
           <input
             id="admin-search-users"
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={language === 'hi' ? 'अधिकारी का नाम, ईमेल दर्ज करें...' : 'Search officer name, email, department...'}
+            placeholder={
+              language === 'hi'
+                ? 'नाम, ईमेल या आवक क्रमांक दर्ज करें...'
+                : 'Search officer name, email, department, or Awak no...'
+            }
             className="w-full h-10 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 bg-white focus:outline-none focus:border-[#1e3a8a]"
           />
         </FilterField>
@@ -505,7 +597,7 @@ export const AdminUsersHierarchyPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto max-h-[min(calc(100vh-2rem),680px)] sm:max-h-[min(calc(100vh-3rem),680px)] flex flex-col overflow-hidden">
             <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <UserPlus className="w-5 h-5 text-[#1e3a8a] shrink-0" />
@@ -535,7 +627,8 @@ export const AdminUsersHierarchyPage: React.FC = () => {
               </div>
             </div>
 
-            <form onSubmit={handleCreateSubmit} noValidate className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+            <form onSubmit={handleCreateSubmit} noValidate className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
               {/* Officer Full Name */}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -666,8 +759,13 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                   searchPlaceholder={language === 'hi' ? 'पद खोजें...' : 'Search role...'}
                   value={createRole}
                   onChange={(val) => {
-                    setCreateRole((val as UserRole) || 'TO');
-                    if (createErrors.role) setCreateErrors((prev) => ({ ...prev, role: undefined }));
+                    const nextRole = (val as UserRole) || 'TO';
+                    setCreateRole(nextRole);
+                    setCreateErrors((prev) => ({
+                      ...prev,
+                      role: undefined,
+                      ...(nextRole !== 'TO' ? { assignedTsId: undefined, awakNumber: undefined } : {}),
+                    }));
                   }}
                   items={roleOptions}
                   width="w-full"
@@ -680,38 +778,83 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Conditional Assigned TS DropSearch (Strictly if role is TO) */}
+              {/* Conditional Assigned TS & Awak Number (Strictly if role is TO) */}
               {createRole === 'TO' && (
-                <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2">
-                  <label className="block font-semibold text-[#1e3a8a]">
-                    {language === 'hi'
-                      ? 'आवंटित पर्यवेक्षक प्रशिक्षण अधीक्षक (TS)'
-                      : 'Assigned Supervising Training Superintendent (TS)'}{' '}
-                    <span className="text-rose-500">*</span>
-                  </label>
-                  <DropSearch
-                    placeholder={language === 'hi' ? 'पर्यवेक्षक टी.एस. चुनें' : 'Select Supervising TS'}
-                    searchPlaceholder={
-                      language === 'hi'
-                        ? 'प्रशिक्षण अधीक्षक खोजें...'
-                        : 'Search Training Superintendent...'
-                    }
-                    value={createAssignedTsId}
-                    onChange={(val) => {
-                      setCreateAssignedTsId(val);
-                      if (createErrors.assignedTsId) setCreateErrors((prev) => ({ ...prev, assignedTsId: undefined }));
-                    }}
-                    items={tsComboboxItems}
-                    width="w-full"
-                    className={createErrors.assignedTsId ? 'border-rose-400 focus:border-rose-600' : ''}
-                  />
-                  {createErrors.assignedTsId && (
-                    <div role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose-600 mt-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{createErrors.assignedTsId}</span>
+                <>
+                  <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2">
+                    <label className="block font-semibold text-[#1e3a8a]">
+                      {language === 'hi'
+                        ? 'आवंटित पर्यवेक्षक प्रशिक्षण अधीक्षक (TS)'
+                        : 'Assigned Supervising Training Superintendent (TS)'}{' '}
+                      <span className="text-rose-500">*</span>
+                    </label>
+                    <DropSearch
+                      placeholder={language === 'hi' ? 'पर्यवेक्षक टी.एस. चुनें' : 'Select Supervising TS'}
+                      searchPlaceholder={
+                        language === 'hi'
+                          ? 'प्रशिक्षण अधीक्षक खोजें...'
+                          : 'Search Training Superintendent...'
+                      }
+                      value={createAssignedTsId}
+                      onChange={(val) => {
+                        setCreateAssignedTsId(val);
+                        if (createErrors.assignedTsId) setCreateErrors((prev) => ({ ...prev, assignedTsId: undefined }));
+                      }}
+                      items={tsComboboxItems}
+                      width="w-full"
+                      className={createErrors.assignedTsId ? 'border-rose-400 focus:border-rose-600' : ''}
+                    />
+                    {createErrors.assignedTsId && (
+                      <div role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose-600 mt-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{createErrors.assignedTsId}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Awak (Inward) Number — TO Only */}
+                  <div>
+                    <label
+                      htmlFor="create-to-awak-number"
+                      className="block font-semibold text-slate-700 mb-1"
+                    >
+                      {language === 'hi' ? 'आवक (इनवर्ड) क्रमांक' : 'Awak (Inward) Number'}{' '}
+                      <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <FileSpreadsheet className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                      <input
+                        id="create-to-awak-number"
+                        type="text"
+                        value={createAwakNumber}
+                        onChange={(e) => {
+                          setCreateAwakNumber(e.target.value);
+                          if (createErrors.awakNumber) {
+                            setCreateErrors((prev) => ({ ...prev, awakNumber: undefined }));
+                          }
+                        }}
+                        placeholder="e.g., ITI/REWA/AVK/2026/101"
+                        className={`w-full pl-9 pr-3 py-2 rounded-lg border font-mono text-slate-900 focus:outline-none transition-colors ${
+                          createErrors.awakNumber
+                            ? 'border-rose-400 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                            : 'border-slate-300 focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/20'
+                        }`}
+                      />
                     </div>
-                  )}
-                </div>
+                    {createErrors.awakNumber ? (
+                      <div role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose-600 mt-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{createErrors.awakNumber}</span>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {language === 'hi'
+                          ? 'प्रत्येक प्रशिक्षण अधिकारी के लिए अद्वितीय आवक पंजी क्रमांक (क्रय आदेशों में स्वतः लागू)।'
+                          : 'Unique inward register number automatically applied to Purchase Orders for this TO.'}
+                      </p>
+                    )}
+                  </div>
+                </>
               )}
 
               {/* Department / Trade (Optional — Defaults to Electrician) */}
@@ -739,9 +882,10 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                   />
                 </div>
               </div>
+              </div>
 
-              {/* Modal Actions */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              {/* Modal Actions (Pinned Footer) */}
+              <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
@@ -768,7 +912,7 @@ export const AdminUsersHierarchyPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto max-h-[min(calc(100vh-2rem),680px)] sm:max-h-[min(calc(100vh-3rem),680px)] flex flex-col overflow-hidden">
             <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-slate-50 text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <Edit3 className="w-5 h-5 text-[#1e3a8a] shrink-0" />
@@ -798,7 +942,8 @@ export const AdminUsersHierarchyPage: React.FC = () => {
               </div>
             </div>
 
-            <form onSubmit={handleEditSubmit} noValidate className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+            <form onSubmit={handleEditSubmit} noValidate className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
               {/* Full Name */}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -916,8 +1061,13 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                   searchPlaceholder={language === 'hi' ? 'पद खोजें...' : 'Search role...'}
                   value={editRole}
                   onChange={(val) => {
-                    setEditRole((val as UserRole) || 'TO');
-                    if (editErrors.role) setEditErrors((prev) => ({ ...prev, role: undefined }));
+                    const nextRole = (val as UserRole) || 'TO';
+                    setEditRole(nextRole);
+                    setEditErrors((prev) => ({
+                      ...prev,
+                      role: undefined,
+                      ...(nextRole !== 'TO' ? { assignedTsId: undefined, awakNumber: undefined } : {}),
+                    }));
                   }}
                   items={roleOptions}
                   width="w-full"
@@ -930,38 +1080,83 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Conditional Assigned TS DropSearch (Strictly if role is TO) */}
+              {/* Conditional Assigned TS & Awak Number (Strictly if role is TO) */}
               {editRole === 'TO' && (
-                <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2">
-                  <label className="block font-semibold text-[#1e3a8a]">
-                    {language === 'hi'
-                      ? 'आवंटित पर्यवेक्षक प्रशिक्षण अधीक्षक (TS)'
-                      : 'Assigned Supervising Training Superintendent (TS)'}{' '}
-                    <span className="text-rose-500">*</span>
-                  </label>
-                  <DropSearch
-                    placeholder={language === 'hi' ? 'पर्यवेक्षक टी.एस. चुनें' : 'Select Supervising TS'}
-                    searchPlaceholder={
-                      language === 'hi'
-                        ? 'प्रशिक्षण अधीक्षक खोजें...'
-                        : 'Search Training Superintendent...'
-                    }
-                    value={editAssignedTsId}
-                    onChange={(val) => {
-                      setEditAssignedTsId(val);
-                      if (editErrors.assignedTsId) setEditErrors((prev) => ({ ...prev, assignedTsId: undefined }));
-                    }}
-                    items={tsComboboxItems}
-                    width="w-full"
-                    className={editErrors.assignedTsId ? 'border-rose-400 focus:border-rose-600' : ''}
-                  />
-                  {editErrors.assignedTsId && (
-                    <div role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose-600 mt-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{editErrors.assignedTsId}</span>
+                <>
+                  <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2">
+                    <label className="block font-semibold text-[#1e3a8a]">
+                      {language === 'hi'
+                        ? 'आवंटित पर्यवेक्षक प्रशिक्षण अधीक्षक (TS)'
+                        : 'Assigned Supervising Training Superintendent (TS)'}{' '}
+                      <span className="text-rose-500">*</span>
+                    </label>
+                    <DropSearch
+                      placeholder={language === 'hi' ? 'पर्यवेक्षक टी.एस. चुनें' : 'Select Supervising TS'}
+                      searchPlaceholder={
+                        language === 'hi'
+                          ? 'प्रशिक्षण अधीक्षक खोजें...'
+                          : 'Search Training Superintendent...'
+                      }
+                      value={editAssignedTsId}
+                      onChange={(val) => {
+                        setEditAssignedTsId(val);
+                        if (editErrors.assignedTsId) setEditErrors((prev) => ({ ...prev, assignedTsId: undefined }));
+                      }}
+                      items={tsComboboxItems}
+                      width="w-full"
+                      className={editErrors.assignedTsId ? 'border-rose-400 focus:border-rose-600' : ''}
+                    />
+                    {editErrors.assignedTsId && (
+                      <div role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose-600 mt-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{editErrors.assignedTsId}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Awak (Inward) Number — TO Only */}
+                  <div>
+                    <label
+                      htmlFor="edit-to-awak-number"
+                      className="block font-semibold text-slate-700 mb-1"
+                    >
+                      {language === 'hi' ? 'आवक (इनवर्ड) क्रमांक' : 'Awak (Inward) Number'}{' '}
+                      <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <FileSpreadsheet className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                      <input
+                        id="edit-to-awak-number"
+                        type="text"
+                        value={editAwakNumber}
+                        onChange={(e) => {
+                          setEditAwakNumber(e.target.value);
+                          if (editErrors.awakNumber) {
+                            setEditErrors((prev) => ({ ...prev, awakNumber: undefined }));
+                          }
+                        }}
+                        placeholder="e.g., ITI/REWA/AVK/2026/101"
+                        className={`w-full pl-9 pr-3 py-2 rounded-lg border font-mono text-slate-900 focus:outline-none transition-colors ${
+                          editErrors.awakNumber
+                            ? 'border-rose-400 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                            : 'border-slate-300 focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/20'
+                        }`}
+                      />
                     </div>
-                  )}
-                </div>
+                    {editErrors.awakNumber ? (
+                      <div role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose-600 mt-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{editErrors.awakNumber}</span>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {language === 'hi'
+                          ? 'प्रत्येक प्रशिक्षण अधिकारी के लिए अद्वितीय आवक पंजी क्रमांक (क्रय आदेशों में स्वतः लागू)।'
+                          : 'Unique inward register number automatically applied to Purchase Orders for this TO.'}
+                      </p>
+                    )}
+                  </div>
+                </>
               )}
 
               {/* Department / Trade (Optional — Defaults to Electrician) */}
@@ -989,9 +1184,10 @@ export const AdminUsersHierarchyPage: React.FC = () => {
                   />
                 </div>
               </div>
+              </div>
 
-              {/* Modal Actions */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              {/* Modal Actions (Pinned Footer) */}
+              <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
