@@ -20,6 +20,7 @@ import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/Status
 import { FormTextarea } from '../../components/ui/FormFields';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
 import { ActionIconButton } from '../../components/ui/ActionIconButton';
+import { getRequestAwakNumber } from '../../utils/storeLogic';
 import { MaterialRequest } from '../../types';
 
 export const TSVerificationQueuePage: React.FC<{ isDashboardView?: boolean }> = ({
@@ -39,6 +40,9 @@ export const TSVerificationQueuePage: React.FC<{ isDashboardView?: boolean }> = 
   const [reviewingRequest, setReviewingRequest] = useState<MaterialRequest | null>(null);
   const [tsRemark, setTsRemark] = useState('');
   const [remarkError, setRemarkError] = useState('');
+  const reviewingAwakNumber = reviewingRequest
+    ? getRequestAwakNumber(reviewingRequest, users)
+    : '';
 
   // Supervised TOs for this TS
   const supervisedTos = useMemo(() => {
@@ -332,7 +336,7 @@ export const TSVerificationQueuePage: React.FC<{ isDashboardView?: boolean }> = 
         >
           <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-xl max-w-2xl w-full my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
             <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0 gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
                 <span
                   id="ts-review-modal-title"
                   className="font-mono font-bold text-sm sm:text-base text-[#1e3a8a] truncate"
@@ -340,6 +344,11 @@ export const TSVerificationQueuePage: React.FC<{ isDashboardView?: boolean }> = 
                   {t('modal.tsReviewTitle', { id: reviewingRequest.id })}
                 </span>
                 <StatusBadge status={reviewingRequest.status} />
+                {reviewingAwakNumber && (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap">
+                    {language === 'hi' ? 'आवक:' : 'Awak:'} {reviewingAwakNumber}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <VoiceTypeToggle targetInputId="ts-verification-remarks" size="xs" variant="light" />

@@ -15,10 +15,12 @@ import { StatusBadge, RequestItemsSummaryCell } from '../../components/ui/Status
 import { FormSelect, FormTextarea } from '../../components/ui/FormFields';
 import { VoiceTypeToggle } from '../../components/ui/VoiceTypeToggle';
 import { ActionIconButton } from '../../components/ui/ActionIconButton';
+import { getRequestAwakNumber } from '../../utils/storeLogic';
 import { MaterialRequest } from '../../types';
 
 export const PrincipalApprovalsPage: React.FC = () => {
   const {
+    users,
     requests,
     approveRequestByPrincipal,
     rejectRequestByPrincipal,
@@ -31,6 +33,9 @@ export const PrincipalApprovalsPage: React.FC = () => {
   );
   const [principalRemark, setPrincipalRemark] = useState('');
   const [remarkError, setRemarkError] = useState('');
+  const reviewingAwakNumber = reviewingRequest
+    ? getRequestAwakNumber(reviewingRequest, users)
+    : '';
 
   const pendingApprovals = useMemo(
     () =>
@@ -252,7 +257,7 @@ export const PrincipalApprovalsPage: React.FC = () => {
         >
           <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-xl max-w-3xl w-full my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
             <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0 gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
                 <span
                   id="principal-modal-title"
                   className="font-mono font-bold text-sm sm:text-base text-[#1e3a8a] truncate"
@@ -262,6 +267,11 @@ export const PrincipalApprovalsPage: React.FC = () => {
                     : `Principal Approval — ${reviewingRequest.id}`}
                 </span>
                 <StatusBadge status={reviewingRequest.status} />
+                {reviewingAwakNumber && (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap">
+                    {language === 'hi' ? 'आवक:' : 'Awak:'} {reviewingAwakNumber}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <VoiceTypeToggle targetInputId="principal-remarks-input" size="xs" variant="light" />
